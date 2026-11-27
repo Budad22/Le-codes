@@ -13,6 +13,7 @@ from faster_whisper.vad import VadOptions, get_speech_timestamps
 
 SAMPLE_RATE = 16_000
 MAX_SECONDS = 60 * 60
+SPEECH_VAD = VadOptions(threshold=0.35, min_silence_duration_ms=550, speech_pad_ms=350)
 
 
 class InvalidAudio(ValueError):
@@ -90,6 +91,19 @@ def speaker_at(word: Word, candidates: list[Voice]) -> int | None:
     return next(iter(nearby)) if len(nearby) == 1 else None
 
 
+def continues_same_voice(word: Word, speaker: int, owner: int, candidates: list[Voice]) -> bool:
+    # A short competing label that starts during a word is weaker than an
+    # established voice already speaking at that word's start.
+    if not any(voice.speaker == speaker and voice.start <= word.start
+               and voice.end >= word.start + 0.035 and voice.end - voice.start >= 0.5
+               for voice in candidates):
+        return False
+    competing = [voice for voice in candidates
+                 if voice.speaker == owner and voice.start < word.end and voice.end > word.start]
+    return bool(competing) and all(voice.start >= word.start + 0.035
+                                  and voice.end - voice.start <= 0.4 for voice in competing)
+
+
 def dialogue(words: list[Word], voices: list[Voice]) -> list[dict]:
     turns = []
     active = []
@@ -120,6 +134,10 @@ def dialogue(words: list[Word], voices: list[Voice]) -> list[dict]:
         sentence_end = parts and parts[-1].rstrip().endswith((".", "!", "?", "…"))
         too_long = length >= 700 or (length >= 280 and sentence_end)
         gap = word.start - end
+        if (speaker is not None and owner is not None and owner != speaker
+                and parts and not parts[-1].rstrip().endswith((",", ";", ":", ".", "!", "?", "…"))
+                and gap <= 0.12 and continues_same_voice(word, speaker, owner, active)):
+            owner = speaker
         if parts and (owner != speaker or gap > 1.4 or (sentence_end and gap > 0.24) or too_long):
             flush()
             parts = []
@@ -167,14 +185,15 @@ def compact_for_diarization(samples: np.ndarray, words: list[Word]):
     # Word boundaries are estimated. Refine a cut only when the waveform confirms deep silence.
     quiet = iter(quiet_ranges(samples, long_gap))
     candidate = next(quiet, None)
+    timestamp_slack = round(0.7 * SAMPLE_RATE)
     spans = []
     start = 0
     for left, right in gaps:
         if right - left <= long_gap:
             continue
-        while candidate and candidate[1] < right - edge:
+        while candidate and candidate[1] < right - timestamp_slack:
             candidate = next(quiet, None)
-        precise = candidate and abs(candidate[0] - left) <= edge and abs(candidate[1] - right) <= edge
+        precise = candidate and abs(candidate[0] - left) <= timestamp_slack and abs(candidate[1] - right) <= timestamp_slack
         if precise:
             cut_start, cut_end = candidate[0] + exact_edge, candidate[1] - exact_edge
         else:
@@ -276,6 +295,18 @@ def separated_speech(samples: np.ndarray, extractor) -> list[Voice]:
     return voices if len({voice.speaker for voice in voices}) == 2 else []
 
 
+def recognition_blocks(samples: np.ndarray) -> list[tuple[int, int]]:
+    """Separate speech across long silences before word alignment."""
+    blocks: list[tuple[int, int]] = []
+    for span in get_speech_timestamps(samples, SPEECH_VAD):
+        start, end = span["start"], span["end"]
+        if blocks and start - blocks[-1][1] <= 3 * SAMPLE_RATE:
+            blocks[-1] = blocks[-1][0], end
+        else:
+            blocks.append((start, end))
+    return blocks
+
+
 class Transcriber:
     def __init__(self):
         models = Path(os.environ.get("MEETING_MODELS", "models"))
@@ -309,21 +340,36 @@ class Transcriber:
     def embeddings(self):
         return sherpa_onnx.SpeakerEmbeddingExtractor(self.embedding_config)
 
+    def recognize(self, samples: np.ndarray) -> list[Word]:
+        blocks = recognition_blocks(samples)
+        if not blocks:
+            return []
+        # Keep the existing continuous decoder for ordinary conversations.
+        use_vad = len(blocks) == 1
+        if use_vad:
+            windows = [(0, len(samples))]
+        else:
+            pad = round(0.2 * SAMPLE_RATE)
+            windows = [(max(0, start - pad), min(len(samples), end + pad)) for start, end in blocks]
+
+        words = []
+        for start, end in windows:
+            segments, _ = self.asr.transcribe(
+                samples[start:end], language="ru", beam_size=5, word_timestamps=True,
+                condition_on_previous_text=False, vad_filter=use_vad, vad_parameters=SPEECH_VAD,
+                initial_prompt="Дословная запись разговора с повторами, словами «ну», «эм» и незавершёнными фразами.",
+            )
+            offset = start / SAMPLE_RATE
+            for segment in segments:
+                if segment.words:
+                    words.extend(Word(word.start + offset, word.end + offset, word.word) for word in segment.words)
+                elif segment.text.strip():
+                    words.append(Word(segment.start + offset, segment.end + offset, segment.text))
+        return words
+
     def transcribe(self, source: BinaryIO) -> list[dict]:
         samples = read_audio(source)
-        segments, _ = self.asr.transcribe(
-            samples, language="ru", beam_size=5, word_timestamps=True,
-            condition_on_previous_text=False, vad_filter=True,
-            vad_parameters={"threshold": 0.35, "min_silence_duration_ms": 550,
-                            "speech_pad_ms": 350},
-            initial_prompt="Дословная запись разговора с повторами, словами «ну», «эм» и незавершёнными фразами.",
-        )
-        words = []
-        for segment in segments:
-            if segment.words:
-                words.extend(Word(word.start, word.end, word.word) for word in segment.words)
-            elif segment.text.strip():
-                words.append(Word(segment.start, segment.end, segment.text))
+        words = self.recognize(samples)
         if not words:
             return []
         compacted, mapping = compact_for_diarization(samples, words)

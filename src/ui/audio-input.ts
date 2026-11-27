@@ -115,7 +115,7 @@ export function audioInput(
       current.addEventListener("ended", () => {
         if (recorder === current) void finish()
       })
-      await current.start({ bitrate: 96, maxDuration: 60 * 60 * 1000 })
+      await current.start({ raw: true, bitrate: 96, maxDuration: 60 * 60 * 1000 })
       if (operation !== version) {
         current.cancel()
         return

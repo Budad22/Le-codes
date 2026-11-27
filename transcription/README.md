@@ -1,26 +1,42 @@
 # Расшифровка встреч
 
-Импорт и запись используют один сервис. Faster Whisper распознаёт русскую речь с временными отметками слов. Sherpa-ONNX разделяет два голоса в пределах записи. Приложение выводит их в порядке первой реплики как «Участник 1» и «Участник 2». Участника можно поправить в редакторе реплики.
+Импорт и запись используют один сервис. Диктофон запрашивает запись без дополнительной обработки микрофона на устройствах, которые это поддерживают. Faster Whisper распознаёт русскую речь с временными отметками слов. Sherpa-ONNX разделяет два голоса в пределах записи. Приложение выводит их в порядке первой реплики как «Участник 1» и «Участник 2». Участника можно поправить в редакторе реплики.
 
 ## Запуск сервиса
 
-Выполните из корня репозитория на Linux с Python 3.12 или 3.13.
+Откройте каталог `transcription` в корне репозитория. Используйте Python 3.12.
+
+### Windows (PowerShell)
+
+```powershell
+Set-Location transcription
+py -3.12 -m venv .venv
+$meetingPython = '.\.venv\Scripts\python.exe'
+& $meetingPython -m pip install -r requirements.txt
+& $meetingPython prepare_models.py
+
+$env:MEETING_ASR_TOKEN = & $meetingPython -c "import secrets; print(secrets.token_urlsafe(32))"
+$env:MEETING_ASR_DEVICE = 'cuda'
+$env:HF_HUB_DISABLE_TELEMETRY = '1'
+& $meetingPython -m uvicorn server:app --host 127.0.0.1 --port 8765 --no-access-log
+```
+
+### Linux
 
 ```sh
 cd transcription
 python3 -m venv .venv
 . .venv/bin/activate
 python -m pip install -r requirements.txt
-
-mkdir -p models
-curl -fL https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-segmentation-models/sherpa-onnx-pyannote-segmentation-3-0.tar.bz2 | tar -xj -C models
-curl -fL https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx -o models/3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx
+python prepare_models.py
 
 export MEETING_ASR_TOKEN="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
 export MEETING_ASR_DEVICE=cuda
 export HF_HUB_DISABLE_TELEMETRY=1
 python -m uvicorn server:app --host 127.0.0.1 --port 8765 --no-access-log
 ```
+
+Скрипт подготовки проверяет SHA-256 моделей голосов. Если файлы уже проверены, загрузка не повторяется. `MEETING_MODELS` задаёт общий путь к этим моделям при подготовке и запуске.
 
 Для GPU установите CUDA 12 и cuDNN 9 согласно [инструкциям Faster Whisper](https://github.com/SYSTRAN/faster-whisper#gpu). Для запуска на CPU задайте `MEETING_ASR_DEVICE=cpu`. При первом запуске загружается модель `turbo` (~1,6 ГБ). `MEETING_ASR_MODEL` принимает имя модели или путь к локальным весам. После подготовки весов сервис может работать без доступа к Hugging Face. Запускайте один процесс Uvicorn, чтобы модели и очередь не дублировались.
 
@@ -36,6 +52,6 @@ python -m uvicorn server:app --host 127.0.0.1 --port 8765 --no-access-log
 python check_reference.py /path/to/reference.ogg
 ```
 
-Сценарий сверяет слова и голоса в исходном OGG и в файлах AAC/M4A с паузами между репликами и внутри речи одного участника. Отдельно проверяются тишина, нечитаемый файл и авторизация. Исходная запись хранится вне Git. На телефоне проверяйте оба входа через LeStore, включая видимость разных участников, правку реплики и повторное открытие встречи.
+Сценарий сверяет слова и голоса в исходном OGG и в файлах AAC/M4A с паузами между репликами и внутри речи одного участника, в том числе на фоне шума. Отдельно проверяются тишина, нечитаемый файл и авторизация. Исходная запись хранится вне Git. На телефоне проверяйте оба входа через LeStore, включая видимость разных участников, правку реплики и повторное открытие встречи.
 
 Модели различают голоса внутри одной записи. Если первый проход объединяет голоса, сервис сравнивает акустические признаки отдельных фрагментов. Если уверенных различий нет, приложение показывает, что найден один голос. Имена участников задаёт пользователь. Перекрывающиеся голоса, шум и далёкий микрофон могут снижать точность.
