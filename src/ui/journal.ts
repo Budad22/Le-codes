@@ -2,7 +2,7 @@ import { loadHistory, persistHistory } from "../meeting/history"
 import type { Entry, Journal } from "../meeting/history"
 import { isOpenQuestion } from "../meeting/dialogue"
 import type { Question } from "../meeting/dialogue"
-import { meetingTabs, messageSelection, openAnswer, smallButton, timeline } from "./dialogue"
+import { meetingTabs, messageSelection, openAnswer, questionFilter, smallButton, timeline } from "./dialogue"
 import { action, caption, demoRow, frame, heading, ink, page, sectionTitle } from "./notebook"
 
 const journal = signal<Journal>({ entries: [], folders: [] })
@@ -54,14 +54,35 @@ export function saveMeeting(entry: Entry) {
   update({ entries, folders })
 }
 
-function journalRow(title: string, detail: string, click: () => void) {
+function journalRow(title: string, detail: string, click: () => void, source = false) {
   return UIButton(
     UIColumn(sectionTitle(title), caption(detail)).style({ gap: 4, flexGrow: 1, flexBasis: 0 }),
-    UIText("›").style({ color: ink.accent, fontSize: 23 }),
+    UIText(source ? "К реплике ›" : "›").style({ color: ink.accent, fontSize: source ? 13 : 23 }),
   ).style({
     minHeight: 58, p: 13, gap: 10, bgColor: ink.surface, borderRadius: 13,
     border: "1px solid " + ink.border, $pressed: { opacity: 0.72, duration: 110 },
   }).onClick(click)
+}
+
+function deleteButton(text: string, click: () => void) {
+  return UIButton(UIText(text).style({ color: ink.danger, fontSize: 14, fontWeight: 600 }))
+    .style({ minHeight: 44, px: 10, py: 4, borderRadius: 10, bgColor: ink.surface,
+      $pressed: { opacity: 0.65 } }).onClick(click)
+}
+
+function confirmDeletion(title: string, detail: string, remove: () => void) {
+  const error = signal("")
+  Router.push(page([
+    heading(title, 31),
+    caption(detail),
+    action("Удалить", () => {
+      try { remove() }
+      catch { error.value = "Не удалось удалить."; return }
+      Router.pop(-2)
+    }).style({ bgColor: ink.danger }).named("confirm-delete"),
+    smallButton("Отмена", () => Router.pop()).named("cancel-delete"),
+    UIColumn(() => error.value ? [caption(error.value)] : []),
+  ], () => Router.pop()))
 }
 
 export function chooseFolders(select?: (folders: string[]) => void, initial: string[] = []) {
@@ -153,7 +174,7 @@ export function showEntry(entry: Entry, justSaved = false, edit?: EditMeeting,
   const tabs = meetingTabs(() => current.value.questions, chat.jump, answer)
   const back = () => {
     if (selection.isActive()) selection.clear()
-    else if (tabs.visible()) tabs.close()
+    else if (!startAt && tabs.visible()) tabs.close()
     else exit()
   }
   return frame(UIColumn(
@@ -176,11 +197,17 @@ export function showEntry(entry: Entry, justSaved = false, edit?: EditMeeting,
         heading("Итог"),
         caption(current.value.summary),
       ], () => Router.pop())))] : []),
-      smallButton(returnToFolder ? "К папке" : "Готово", back).named("back-to-meetings"),
+      deleteButton("Удалить", () => confirmDeletion(
+        "Удалить встречу?",
+        "«" + current.value.title + "» исчезнет из всех папок вместе с её репликами и вопросами.",
+        () => update({ ...journal.value, entries: journal.value.entries.filter(item => item.id !== entry.id) }),
+      )).named("delete-meeting"),
+      smallButton(startAt ? "К вопросам" : returnToFolder ? "К папке" : "Готово", back)
+        .named("back-to-meetings"),
     ).style({ px: 12, pt: 6, pb: "comfort-bottom", gap: 4, flexWrap: "wrap",
       display: () => selection.isActive() || tabs.visible() ? "none" : "flex",
       borderTop: "1px solid " + ink.border }),
-  ).style({ flexGrow: 1, flexShrink: 1 }), back)
+  ).style({ flexGrow: 1, flexShrink: 1 }), back, startAt ? "К вопросам" : "Назад")
 }
 
 function showFolder(folder: string, edit: EditMeeting, create: (folder: string) => void) {
@@ -197,29 +224,48 @@ function showFolder(folder: string, edit: EditMeeting, create: (folder: string) 
         ).named("folder-entry")) : [caption("В этой папке пока нет встреч.")]),
       ]
     }).style({ gap: 8 }),
+    folder ? deleteButton("Удалить папку", () => confirmDeletion(
+      "Удалить папку?",
+      "Встречи останутся в других папках. Если папок больше нет, встреча появится во «Входящих».",
+      () => {
+        const current = journal.value
+        update({
+          folders: current.folders.filter(name => name !== folder),
+          entries: current.entries.map(entry => entry.folders.includes(folder)
+            ? { ...entry, folders: entry.folders.filter(name => name !== folder) } : entry),
+        })
+      },
+    )).named("delete-folder") : null,
   ], () => Router.pop())
 }
 
 function showOpenQuestions(edit: EditMeeting, folder?: string) {
-  return page([
-    heading("Открытые вопросы", 34),
-    folder !== undefined ? caption(folderLabel(folder)) : null,
-    UIColumn(() => {
-      const groups = [...folders.value].filter(([key]) => folder === undefined || key === folder)
-      const sections = groups.flatMap(([key, group]) => {
-        const questions = group.flatMap(entry => entry.questions.filter(isOpenQuestion)
-          .map(question => ({ entry, question })))
-        return questions.length ? [UIColumn(
-          sectionTitle(folderLabel(key)),
-          ...questions.map(({ entry, question }) => journalRow(question.text, entry.title,
-            () => Router.push(showEntry(entry, false, edit, undefined, question))).named("open-question-entry")),
-        ).style({ gap: 8 })] : []
-      })
-      return sections.length ? sections : [caption(readable
-        ? "Здесь пока нет открытых вопросов."
-        : "Не удалось открыть историю встреч.")]
-    }).style({ gap: 16 }),
-  ], () => Router.pop())
+  const filter = questionFilter()
+  const list = UIColumn(() => {
+    const open = filter.isOpen()
+    const groups = [...folders.value].filter(([key]) => folder === undefined || key === folder)
+    const sections = groups.flatMap(([key, group]) => {
+      const questions = group.flatMap(entry => entry.questions.filter(question => isOpenQuestion(question) === open)
+        .map(question => ({ entry, question })))
+      return questions.length ? [UIColumn(
+        sectionTitle(folderLabel(key)),
+        ...questions.map(({ entry, question }) => journalRow(question.text, entry.title,
+          () => Router.push(showEntry(entry, false, edit, () => Router.pop(), question)), true)
+          .named(open ? "open-question-entry" : "solved-question-entry")),
+      ).style({ gap: 8 })] : []
+    })
+    return sections.length ? sections : [caption(readable
+      ? (open ? "Открытых вопросов нет." : "Решённых вопросов нет.")
+      : "Не удалось открыть историю встреч.")]
+  }).style({ gap: 16, px: "comfort-x", pt: 12, pb: "comfort-bottom" })
+  return frame(UIColumn(
+    UIColumn(
+      heading("Вопросы", 34),
+      folder !== undefined ? caption(folderLabel(folder)) : null,
+      filter.bar,
+    ).style({ px: "comfort-x", pt: 14, gap: 8 }),
+    UIScrollable(list).style({ flexGrow: 1, flexShrink: 1 }).named("questions-list"),
+  ).style({ flexGrow: 1, flexShrink: 1 }), () => Router.pop())
 }
 
 export function journalSections(edit: EditMeeting, create: (folder: string) => void) {

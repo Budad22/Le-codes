@@ -40,9 +40,21 @@ export function openAnswer(question: Question, save: (question: Question) => voi
   ], () => Router.pop()))
 }
 
+export function questionFilter() {
+  const open = signal(true)
+  const bar = UIRow(
+    smallButton("Уточнить", () => { open.value = true }, () => open.value)
+      .style({ flexGrow: 1, flexBasis: 0 }).named("filter-open"),
+    smallButton("Решено", () => { open.value = false }, () => !open.value)
+      .style({ flexGrow: 1, flexBasis: 0 }).named("filter-solved"),
+  ).style({ gap: 4, p: 3, borderRadius: 13, bgColor: ink.surface })
+  return { bar, isOpen: () => open.value }
+}
+
 export function meetingTabs(read: () => Question[], jump: (question: Question) => void,
   answer: (question: Question) => void, onOpen?: () => void) {
   const visible = signal(false)
+  const filter = questionFilter()
   function open() {
     onOpen?.()
     visible.value = true
@@ -51,25 +63,21 @@ export function meetingTabs(read: () => Question[], jump: (question: Question) =
     visible.value = false
     jump(question)
   }
-  function section(label: string, open: boolean) {
-    return UIColumn(
-      sectionTitle(label),
-      UIColumn(() => {
-        const items = read().filter(question => isOpenQuestion(question) === open)
-        return items.length ? items.map(question => UIColumn(
-          UIButton(
-            UIText(question.text).style({ fontSize: 16, flexGrow: 1, flexBasis: 0 }),
-            UIText("↑").style({ fontSize: 16, color: ink.clay }),
-          ).style({ minHeight: 44, gap: 8, justifyContent: "flex-start", $pressed: { opacity: 0.65 } })
-            .onClick(() => showSource(question)).named(open ? "open-question-source" : "solved-question-source"),
-          !open && questionAnswer(question) ? caption(questionAnswer(question)) : null,
-          smallButton(open ? "Ответить" : "Ответ", () => answer(question))
-            .style({ alignSelf: "flex-start" }).named(open ? "answer-open-question" : "answer-solved-question"),
-        ).style({ px: 12, py: 6, gap: 4, bgColor: ink.surface, borderRadius: 12,
-          border: "1px solid " + ink.border })) : [caption(open ? "Открытых вопросов нет." : "Решённых вопросов нет.")]
-      }).style({ gap: 8 }),
-    ).style({ gap: 8 })
-  }
+  const list = UIColumn(() => {
+    const open = filter.isOpen()
+    const items = read().filter(question => isOpenQuestion(question) === open)
+    return items.length ? items.map(question => UIColumn(
+      UIButton(
+        UIText(question.text).style({ fontSize: 16, flexGrow: 1, flexBasis: 0 }),
+        UIText("↑").style({ fontSize: 16, color: ink.clay }),
+      ).style({ minHeight: 44, gap: 8, justifyContent: "flex-start", $pressed: { opacity: 0.65 } })
+        .onClick(() => showSource(question)).named(open ? "open-question-source" : "solved-question-source"),
+      !open && questionAnswer(question) ? caption(questionAnswer(question)) : null,
+      smallButton(open ? "Ответить" : "Ответ", () => answer(question))
+        .style({ alignSelf: "flex-start" }).named(open ? "answer-open-question" : "answer-solved-question"),
+    ).style({ px: 12, py: 6, gap: 4, bgColor: ink.surface, borderRadius: 12,
+      border: "1px solid " + ink.border })) : [caption(open ? "Открытых вопросов нет." : "Решённых вопросов нет.")]
+  }).style({ gap: 8, px: 16, pt: 10, pb: "comfort-bottom" })
   return {
     visible: () => visible.value,
     close: () => { visible.value = false },
@@ -77,9 +85,10 @@ export function meetingTabs(read: () => Question[], jump: (question: Question) =
       smallButton("Диалог", () => { visible.value = false }, () => !visible.value).named("dialogue-tab"),
       smallButton("Вопросы", open, () => visible.value).named("questions-tab"),
     ).style({ px: 16, pb: 5, gap: 6 }),
-    body: UIScrollable(UIColumn(
-      section("Уточнить", true), section("Решено", false),
-    ).style({ px: 16, pt: 12, pb: "comfort-bottom", gap: 18 }))
+    body: UIColumn(
+      filter.bar.style({ mx: 16 }),
+      UIScrollable(list).style({ flexGrow: 1 }),
+    )
       .style({ flexGrow: 1, flexShrink: 1, display: () => visible.value ? "flex" : "none" }),
   }
 }

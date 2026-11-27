@@ -58,11 +58,11 @@ export function demoRow(label: string, click: () => void) {
   }).onClick(click)
 }
 
-export function frame(content: UINodeChild, back?: () => void) {
+export function frame(content: UINodeChild, back?: () => void, backLabel = "Назад") {
   const header = UIRow(
     logomark(37),
     UIText("Протокол").style({ fontWeight: 600, fontSize: 18, flexGrow: 1 }),
-    back ? UIButton(UIText("‹ Назад").style({ color: ink.accent, fontSize: 15, fontWeight: 600 }))
+    back ? UIButton(UIText("‹ " + backLabel).style({ color: ink.accent, fontSize: 15, fontWeight: 600 }))
       .style({ minHeight: 48, px: 8, $pressed: { opacity: 0.68, duration: 110 } })
       .onClick(back).named("screen-back") : null,
   ).style({

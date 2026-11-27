@@ -21,6 +21,19 @@
     { "tap": "folder-questions", "expect": { "text": "Что именно сдаём в пятницу?" } },
     { "tap": "screen-back" },
     { "tap": "screen-back", "expect": { "text": "Папки" } },
-    { "tap": "journal-folder-2", "expect": { "text": "Финал или первая версия" } }
+    { "tap": "journal-folder-2", "expect": { "text": "Финал или первая версия" } },
+    { "tap": "delete-folder", "expect": { "text": "Удалить папку?" } },
+    { "tap": "cancel-delete", "expect": { "text": "Финал или первая версия" } },
+    { "tap": "delete-folder" },
+    { "tap": "confirm-delete", "expect": { "text": "Редакция" } },
+    { "tap": "journal-folder-1", "expect": { "text": "Финал или первая версия" } },
+    { "tap": "delete-folder" },
+    { "tap": "confirm-delete" },
+    { "tap": "unfiled-folder", "expect": { "text": "Финал или первая версия" } },
+    { "tap": "folder-entry" },
+    { "tap": "delete-meeting", "expect": { "text": "Удалить встречу?" } },
+    { "tap": "cancel-delete", "expect": { "text": "Финал или первая версия" } },
+    { "tap": "delete-meeting" },
+    { "tap": "confirm-delete", "expect": { "text": "В этой папке пока нет встреч." } }
   ]
 }
