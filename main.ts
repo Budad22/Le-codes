@@ -4,8 +4,8 @@ import type { Message, Question, Speaker } from "./src/meeting/dialogue"
 import type { Analysis, MeetingProcessing } from "./src/contracts/meeting-engine"
 import type { Entry } from "./src/meeting/history"
 import { audioInput } from "./src/ui/audio-input"
-import { messageSelection, smallButton, speakerName, timeline } from "./src/ui/dialogue"
-import { chooseFolder, folderLabel, journalSections, saveMeeting, showEntry } from "./src/ui/journal"
+import { meetingTabs, messageSelection, openAnswer, smallButton, speakerName, timeline } from "./src/ui/dialogue"
+import { chooseFolders, folderLabels, journalSections, saveMeeting, showEntry } from "./src/ui/journal"
 import { action, caption, demoRow, field, frame, heading, homeIntro, ink, page } from "./src/ui/notebook"
 
 let sequence = 0
@@ -15,7 +15,7 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
   const questions = signal<Question[]>(initial?.questions ?? [])
   const names = signal<[string, string]>(initial?.speakers ?? ["", ""])
   const speaker = signal<Speaker>(0)
-  const folder = signal(initial ? initial.folder : sourceFolder || undefined)
+  const folders = signal(initial?.folders ?? (sourceFolder ? [sourceFolder] : []))
   const feedback = signal("")
   const title = signal(initial?.title ?? "")
   const date = new Date()
@@ -46,7 +46,7 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
     borderRadius: 12, border: "1px solid " + ink.border, bgColor: ink.surface,
     placeholder: "Реплика", placeholderColor: ink.textMuted, fontSize: 16,
     $focused: { borderColor: ink.accent },
-  }).onSubmit(value => {
+  }).onFocus(() => chat.revealComposer()).onBlur(() => chat.cancelReveal()).onSubmit(value => {
     send(value)
     if (device.platform === "desktop" || device.platform === "web") {
       setTimeout(() => { if (!closed && !selection.isActive()) input.focus() }, 0)
@@ -93,8 +93,8 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
           summary = ""
           questions.value = questions.value.flatMap(item => {
             if (!item.turnIds.includes(message.id)) return [item]
-            if (item.suggested && !item.note && !item.agreement) return []
-            return [{ ...item, suggested: false, agreement: item.agreement
+            if (item.suggested && !item.note && !item.agreement && !item.answer) return []
+            return [{ ...item, suggested: false, resolved: false, agreement: item.agreement
               ? { ...item.agreement, confirmed: [false, false] as [boolean, boolean] } : undefined }]
           })
         }
@@ -130,7 +130,7 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
       if (existing) return kept.includes(existing) ? [] : [existing]
       return [{ id: nextId(), text, turnIds: [...question.turnIds], suggested: true }]
     })
-    const answered = previous.filter(item => item.suggested && (item.note || item.agreement)
+    const answered = previous.filter(item => item.suggested && (item.note || item.agreement || item.answer)
       && !generated.includes(item))
     questions.value = [...kept, ...generated, ...answered]
     summary = analysis.summary
@@ -227,7 +227,7 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
     const entry: Entry = {
       id, date: dateLabel, title: title.value || "Встреча от " + dateLabel,
       messages: messages.value, questions: questions.value, speakers: names.value,
-      summary, folder: folder.value, revision,
+      summary, folders: folders.value, revision,
     }
     try {
       saveMeeting(entry)
@@ -243,11 +243,16 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
       sourceFolder === undefined ? undefined : () => Router.pop()))
   }
 
+  const answer = (question: Question) => openAnswer(question, updated => {
+    questions.value = questions.value.map(item => item.id === updated.id ? updated : item)
+  })
   const chat = timeline(() => ({ messages: messages.value, questions: questions.value, speakers: names.value }),
-    { editMessage, follow: true, selection })
+    { editMessage, editQuestion: answer, follow: true, selection })
+  const tabs = meetingTabs(() => questions.value, chat.jump, answer, () => input.blur())
 
   function back() {
     if (selection.isActive()) { selection.clear(); return }
+    if (tabs.visible()) { tabs.close(); return }
     closed = true
     audio.close()
     Router.pop()
@@ -257,11 +262,12 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
     UIRow(
       UIColumn(
         UIText(initial ? "Правка встречи" : "Новая встреча").style({ fontSize: 21, fontWeight: 600 }),
-        UIText(() => folderLabel(folder.value)).style({ fontSize: 13, color: ink.textMuted, lineClamp: 1 }),
+        UIText(() => folderLabels(folders.value)).style({ fontSize: 13, color: ink.textMuted, lineClamp: 1 }),
       ).style({ gap: 3, flexGrow: 1, flexBasis: 0 }),
       smallButton("Сохранить", save, () => true)
         .style({ display: () => selection.isActive() ? "none" : "flex" }).named("save-meeting"),
     ).style({ px: 16, pt: 10, pb: 5, gap: 6, alignItems: "center" }),
+    tabs.bar.style({ display: () => selection.isActive() ? "none" : "flex" }),
     UIRow(
       smallButton("Аудио", openAudio).named("open-audio-input"),
       audio.canDictate ? smallButton(() => audio.listening() ? "Стоп" : "Слушать", audio.toggleLive) : null,
@@ -270,14 +276,17 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
       smallButton("Ещё", () => Router.push(page([
         heading("Встреча"),
         demoRow("Участники", editNames),
-        demoRow("Папка", () => chooseFolder(value => { folder.value = value })),
-      ], () => Router.pop()))),
-    ).style({ px: 12, gap: 4, flexWrap: "wrap", display: () => selection.isActive() ? "none" : "flex" }),
+        demoRow("Папки", () => chooseFolders(value => { folders.value = value }, folders.value)),
+      ], () => Router.pop()))).named("meeting-options"),
+    ).style({ px: 12, gap: 4, flexWrap: "wrap",
+      display: () => selection.isActive() || tabs.visible() ? "none" : "flex" }),
     selection.toolbar,
     UIColumn(() => messages.value.length ? [] : [
       smallButton("Открыть пример", showExamples).named("open-examples"),
-    ]).style({ px: 16, pt: 7, alignItems: "flex-start" }),
-    chat.node,
+    ]).style({ px: 16, pt: 7, alignItems: "flex-start",
+      display: () => tabs.visible() ? "none" : "flex" }),
+    tabs.body,
+    chat.node.style({ display: () => tabs.visible() ? "none" : "flex" }),
     UIColumn(() => {
       const status = feedback.value || audio.liveStatus()
       return status ? [caption(status)] : []
@@ -290,7 +299,7 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
       UIRow(input, smallButton("Отправить", () => send(), () => true).named("send-message"))
         .style({ gap: 6, alignItems: "flex-end" }),
     ).style({ px: 12, pt: 6, pb: "comfort-bottom", gap: 5, borderTop: "1px solid " + ink.border,
-      display: () => selection.isActive() ? "none" : "flex" }),
+      display: () => selection.isActive() || tabs.visible() ? "none" : "flex" }),
   ).style({ flexGrow: 1, flexShrink: 1 }), back)
 }
 

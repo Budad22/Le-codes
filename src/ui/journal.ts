@@ -2,8 +2,8 @@ import { loadHistory, persistHistory } from "../meeting/history"
 import type { Entry, Journal } from "../meeting/history"
 import { isOpenQuestion } from "../meeting/dialogue"
 import type { Question } from "../meeting/dialogue"
-import { messageSelection, smallButton, speakerName, timeline } from "./dialogue"
-import { action, caption, demoRow, field, frame, heading, ink, page, sectionTitle } from "./notebook"
+import { meetingTabs, messageSelection, openAnswer, smallButton, timeline } from "./dialogue"
+import { action, caption, demoRow, frame, heading, ink, page, sectionTitle } from "./notebook"
 
 const journal = signal<Journal>({ entries: [], folders: [] })
 let readable = true
@@ -17,10 +17,11 @@ const folders = computed(() => {
   const { entries, folders } = journal.value
   const groups = new Map<string, Entry[]>([["", []], ...folders.map(folder => [folder, []] as [string, Entry[]])])
   for (const entry of entries) {
-    const folder = entry.folder || ""
-    const group = groups.get(folder)
-    if (group) group.push(entry)
-    else groups.set(folder, [entry])
+    for (const folder of entry.folders.length ? entry.folders : [""]) {
+      const group = groups.get(folder)
+      if (group) group.push(entry)
+      else groups.set(folder, [entry])
+    }
   }
   return groups
 })
@@ -31,6 +32,7 @@ const openQuestions = computed(() => openCount(journal.value.entries))
 const inbox = "Входящие"
 export const folderLabel = (folder?: string) =>
   !folder ? inbox : folder === inbox ? folder + " (пользовательская)" : folder
+export const folderLabels = (names: string[]) => names.length ? names.map(folderLabel).join(", ") : inbox
 type EditMeeting = (entry: Entry) => void
 
 function update(next: Journal) {
@@ -48,9 +50,7 @@ export function saveMeeting(entry: Entry) {
   const entries = current.entries.some(item => item.id === entry.id)
     ? current.entries.map(item => item.id === entry.id ? entry : item)
     : [entry, ...current.entries]
-  const folders = entry.folder && !current.folders.includes(entry.folder)
-    ? [...current.folders, entry.folder]
-    : current.folders
+  const folders = [...new Set([...current.folders, ...entry.folders])]
   update({ entries, folders })
 }
 
@@ -64,19 +64,24 @@ function journalRow(title: string, detail: string, click: () => void) {
   }).onClick(click)
 }
 
-export function chooseFolder(select?: (folder?: string) => void) {
+export function chooseFolders(select?: (folders: string[]) => void, initial: string[] = []) {
   const name = UIInput().style({
     height: 48, px: 12, fontSize: 16, placeholder: "Например, Проект «Маяк»", enterKey: "done",
     bgColor: ink.surface, border: "1px solid " + ink.border, borderRadius: 12, maxLength: 60,
     $focused: { borderColor: ink.accent },
   }).named("folder-name")
   const error = signal("")
-  function apply(folder?: string) {
+  const selected = signal<ReadonlySet<string>>(new Set(initial))
+  const names = computed(() => [...journal.value.folders].sort((left, right) => left.localeCompare(right)))
+  function toggle(folder: string) {
+    const next = new Set(selected.value)
+    if (next.has(folder)) next.delete(folder)
+    else next.add(folder)
+    selected.value = next
+  }
+  function apply() {
     try {
-      if (select) select(folder)
-      else if (folder && !journal.value.folders.includes(folder)) {
-        update({ ...journal.value, folders: [...journal.value.folders, folder] })
-      }
+      select?.([...selected.value])
     } catch (cause) {
       error.value = cause instanceof Error ? cause.message : "Не удалось выбрать папку."
       return
@@ -84,7 +89,6 @@ export function chooseFolder(select?: (folder?: string) => void) {
     name.blur()
     Router.pop()
   }
-  const names = [...journal.value.folders].sort((left, right) => left.localeCompare(right))
   function useName() {
     const value = name.value.trim().replace(/\s+/g, " ")
     if (!value || value.length > 60) {
@@ -95,23 +99,38 @@ export function chooseFolder(select?: (folder?: string) => void) {
       error.value = "«Входящие» — системная папка."
       return
     }
-    const existing = names.find(folder => folder.toLowerCase() === value.toLowerCase())
-    if (existing && !select) {
+    const existing = names.value.find(folder => folder.toLowerCase() === value.toLowerCase())
+    if (existing) {
       error.value = "Папка с таким названием уже есть."
       return
     }
-    apply(existing ?? value)
+    try {
+      update({ ...journal.value, folders: [...journal.value.folders, value] })
+    } catch (cause) {
+      error.value = cause instanceof Error ? cause.message : "Не удалось создать папку."
+      return
+    }
+    if (select) {
+      toggle(value)
+      name.value = ""
+      name.blur()
+      error.value = ""
+    } else apply()
   }
   name.onSubmit(useName).onChange(() => { error.value = "" })
   Router.push(page([
-    heading(select ? "Куда сохранить" : "Новая папка"),
+    heading(select ? "Папки встречи" : "Новая папка"),
     ...(select ? [
-      demoRow(folderLabel(), () => apply()).named("choose-no-folder"),
-      ...names.map((folder, i) => demoRow(folder, () => apply(folder)).named("choose-folder-" + i)),
+      caption("Отметьте нужные папки. Без выбора встреча останется во входящих."),
+      UIColumn(() => names.value.map((folder, i) => smallButton(
+        () => (selected.value.has(folder) ? "✓  " : "○  ") + folderLabel(folder),
+        () => toggle(folder), () => selected.value.has(folder),
+      ).style({ justifyContent: "flex-start" }).named("choose-folder-" + i))).style({ gap: 6 }),
+      action("Готово", apply).named("apply-folders"),
     ] : []),
     sectionTitle("Название новой папки"),
     name,
-    action(select ? "Использовать папку" : "Создать папку", useName).named("use-folder-name"),
+    (select ? smallButton("Создать папку", useName) : action("Создать папку", useName)).named("use-folder-name"),
     UIColumn(() => error.value ? [UIText(error.value).style({ color: ink.danger, fontSize: 14 })] : []),
   ], () => Router.pop()))
 }
@@ -126,79 +145,42 @@ export function showEntry(entry: Entry, justSaved = false, edit?: EditMeeting,
     saveMeeting({ ...item, questions: [...item.questions, { id: "linked-" + sequence, text, turnIds }] })
   })
   const exit = returnToFolder ?? (() => justSaved ? Router.pop(0) : Router.pop())
-  const back = () => { if (selection.isActive()) selection.clear(); else exit() }
+  const answer = (question: Question) => openAnswer(question, updated => {
+    const item = current.value
+    saveMeeting({ ...item, questions: item.questions.map(q => q.id === updated.id ? updated : q) })
+  })
+  const chat = timeline(() => current.value, { startAt, selection, editQuestion: answer })
+  const tabs = meetingTabs(() => current.value.questions, chat.jump, answer)
+  const back = () => {
+    if (selection.isActive()) selection.clear()
+    else if (tabs.visible()) tabs.close()
+    else exit()
+  }
   return frame(UIColumn(
     UIColumn(
       UIText(() => current.value.title).style({ fontSize: 22, fontWeight: 600, lineClamp: 2 }),
-      UIText(() => entry.date + " · " + folderLabel(current.value.folder))
+      UIText(() => entry.date + " · " + folderLabels(current.value.folders))
         .style({ fontSize: 13, color: ink.textMuted, lineClamp: 1 }),
     ).style({ px: 16, pt: 12, pb: 6, gap: 4 }),
+    tabs.bar.style({ display: () => selection.isActive() ? "none" : "flex" }),
     selection.toolbar,
-    timeline(() => current.value, {
-      startAt,
-      selection,
-      editQuestion: question => Router.push(showDecisions(current.value, question)),
-    }).node,
+    tabs.body,
+    chat.node.style({ display: () => tabs.visible() ? "none" : "flex" }),
     UIRow(
       edit ? smallButton("Править", () => edit(current.value)).named("edit-transcript") : null,
       selection.button,
-      smallButton("Папка", () => chooseFolder(selected => {
-        if (selected !== current.value.folder) saveMeeting({ ...current.value, folder: selected })
-      })).named("move-meeting"),
+      smallButton("Папки", () => chooseFolders(selected => {
+        saveMeeting({ ...current.value, folders: selected })
+      }, current.value.folders)).named("move-meeting"),
       UIColumn(() => current.value.summary ? [smallButton("Итог", () => Router.push(page([
         heading("Итог"),
         caption(current.value.summary),
       ], () => Router.pop())))] : []),
       smallButton(returnToFolder ? "К папке" : "Готово", back).named("back-to-meetings"),
     ).style({ px: 12, pt: 6, pb: "comfort-bottom", gap: 4, flexWrap: "wrap",
-      display: () => selection.isActive() ? "none" : "flex",
+      display: () => selection.isActive() || tabs.visible() ? "none" : "flex",
       borderTop: "1px solid " + ink.border }),
   ).style({ flexGrow: 1, flexShrink: 1 }), back)
-}
-
-function showDecisions(entry: Entry, question: Question) {
-  const note = field("Заметка", "", true)
-  const shared = field("Ответ", "", true)
-  const error = signal("")
-  const confirmed = signal<[boolean, boolean]>(question.agreement?.confirmed ?? [false, false])
-  note.input.value = question.note ?? ""
-  shared.input.value = question.agreement?.answer ?? ""
-  note.input.named("personal-note")
-  shared.input.named("shared-answer")
-  shared.input.onChange(() => { confirmed.value = [false, false] })
-  return page([
-    heading("Вопрос"),
-    caption(question.text),
-    note.node,
-    shared.node,
-    UIColumn(() => ([0, 1] as const).map(i => {
-      const name = speakerName(i, entry.speakers)
-      return demoRow(name + (confirmed.value[i] ? " · подтверждено" : " · подтвердить"), () => {
-        if (!shared.input.value.trim()) {
-          error.value = "Сначала добавьте ответ."
-          return
-        }
-        const approvals: [boolean, boolean] = [...confirmed.value]
-        approvals[i] = !approvals[i]
-        confirmed.value = approvals
-        error.value = ""
-      }).named("confirm-speaker-" + i)
-    })),
-    action("Сохранить", () => {
-      const answer = shared.input.value.trim()
-      try {
-        saveMeeting({ ...entry, questions: entry.questions.map(item => item.id === question.id
-          ? { ...item, note: note.input.value.trim(),
-            agreement: answer ? { answer, confirmed: confirmed.value } : undefined } : item) })
-        note.input.blur()
-        shared.input.blur()
-        Router.pop()
-      } catch (cause) {
-        error.value = cause instanceof Error ? cause.message : "Не удалось сохранить уточнения."
-      }
-    }).named("save-decisions"),
-    UIColumn(() => error.value ? [caption(error.value)] : []),
-  ], () => Router.pop())
 }
 
 function showFolder(folder: string, edit: EditMeeting, create: (folder: string) => void) {
@@ -246,10 +228,10 @@ export function journalSections(edit: EditMeeting, create: (folder: string) => v
       () => Router.push(showOpenQuestions(edit)),
     ).named("open-questions")]),
     sectionTitle("Папки"),
-    demoRow("Новая папка", () => chooseFolder()).named("new-folder"),
-    UIColumn(() => readable ? [...folders.value].map(([folder, group]) => journalRow(
+    demoRow("Новая папка", () => chooseFolders()).named("new-folder"),
+    UIColumn(() => readable ? [...folders.value].map(([folder, group], index) => journalRow(
       folderLabel(folder), "Встреч: " + group.length, () => Router.push(showFolder(folder, edit, create)),
-    ).named(folder ? "journal-folder" : "unfiled-folder")) : [caption(
+    ).named(folder ? "journal-folder-" + index : "unfiled-folder")) : [caption(
       "Не удалось открыть локальную историю.",
     )]).style({ gap: 8 }),
   ]

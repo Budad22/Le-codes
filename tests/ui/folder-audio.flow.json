@@ -4,7 +4,7 @@
     { "tap": "new-folder" },
     { "type": "folder-name", "text": "Редакция" },
     { "tap": "use-folder-name" },
-    { "tap": "journal-folder", "expect": { "text": "В этой папке пока нет встреч." } },
+    { "tap": "journal-folder-1", "expect": { "text": "В этой папке пока нет встреч." } },
     { "tap": "new-meeting-in-folder", "expect": { "text": "Редакция" } },
     { "tap": "open-audio-input", "expect": { "text": "Диктофон" } },
     { "tap": "screen-back" },
@@ -13,7 +13,14 @@
     { "tap": "open-examples" },
     { "tap": "example-0" },
     { "tap": "save-meeting", "expect": { "text": "К папке" } },
+    { "tap": "move-meeting", "expect": { "text": "Папки встречи" } },
+    { "type": "folder-name", "text": "Выпуск" },
+    { "tap": "use-folder-name", "expect": { "text": "✓  Выпуск" } },
+    { "tap": "apply-folders", "expect": { "text": "Редакция, Выпуск" } },
     { "tap": "back-to-meetings", "expect": { "text": "Финал или первая версия" } },
-    { "tap": "folder-questions", "expect": { "text": "Что именно сдаём в пятницу?" } }
+    { "tap": "folder-questions", "expect": { "text": "Что именно сдаём в пятницу?" } },
+    { "tap": "screen-back" },
+    { "tap": "screen-back", "expect": { "text": "Папки" } },
+    { "tap": "journal-folder-2", "expect": { "text": "Финал или первая версия" } }
   ]
 }

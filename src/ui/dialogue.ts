@@ -1,6 +1,6 @@
-import { isOpenQuestion } from "../meeting/dialogue"
+import { isOpenQuestion, questionAnswer } from "../meeting/dialogue"
 import type { Message, Question, Speaker } from "../meeting/dialogue"
-import { action, caption, field, heading, ink, page } from "./notebook"
+import { action, caption, field, heading, ink, page, sectionTitle } from "./notebook"
 
 export const speakerName = (speaker: Speaker | null, names?: [string, string]) =>
   speaker === null ? "Без автора" : names?.[speaker] || (speaker === 0 ? "Участник 1" : "Участник 2")
@@ -13,6 +13,75 @@ export function smallButton(label: string | (() => string), click: () => void, a
       bgColor: active ? () => active() ? ink.selection : ink.surface : ink.surface,
       $pressed: { opacity: 0.65, duration: 110 },
     }).onClick(click)
+}
+
+export function openAnswer(question: Question, save: (question: Question) => void) {
+  const open = isOpenQuestion(question)
+  const answer = field("Ответ", "О чём договорились?", true)
+  const error = signal("")
+  answer.input.value = questionAnswer(question)
+  answer.input.named("shared-answer")
+  function apply(resolved: boolean) {
+    const text = answer.input.value.trim()
+    if (resolved && !text) { error.value = "Добавьте ответ."; return }
+    try { save({ ...question, answer: text, resolved, agreement: undefined }) }
+    catch { error.value = "Не удалось сохранить."; return }
+    answer.input.blur()
+    Router.pop()
+  }
+  Router.push(page([
+    heading("Вопрос"),
+    sectionTitle(question.text),
+    answer.node,
+    question.note ? caption(question.note) : null,
+    action(open ? "Решить" : "Сохранить", () => apply(true)).named("save-decisions"),
+    open ? null : smallButton("Вернуть в открытые", () => apply(false)).named("reopen-question"),
+    UIColumn(() => error.value ? [caption(error.value)] : []),
+  ], () => Router.pop()))
+}
+
+export function meetingTabs(read: () => Question[], jump: (question: Question) => void,
+  answer: (question: Question) => void, onOpen?: () => void) {
+  const visible = signal(false)
+  function open() {
+    onOpen?.()
+    visible.value = true
+  }
+  function showSource(question: Question) {
+    visible.value = false
+    jump(question)
+  }
+  function section(label: string, open: boolean) {
+    return UIColumn(
+      sectionTitle(label),
+      UIColumn(() => {
+        const items = read().filter(question => isOpenQuestion(question) === open)
+        return items.length ? items.map(question => UIColumn(
+          UIButton(
+            UIText(question.text).style({ fontSize: 16, flexGrow: 1, flexBasis: 0 }),
+            UIText("↑").style({ fontSize: 16, color: ink.clay }),
+          ).style({ minHeight: 44, gap: 8, justifyContent: "flex-start", $pressed: { opacity: 0.65 } })
+            .onClick(() => showSource(question)).named(open ? "open-question-source" : "solved-question-source"),
+          !open && questionAnswer(question) ? caption(questionAnswer(question)) : null,
+          smallButton(open ? "Ответить" : "Ответ", () => answer(question))
+            .style({ alignSelf: "flex-start" }).named(open ? "answer-open-question" : "answer-solved-question"),
+        ).style({ px: 12, py: 6, gap: 4, bgColor: ink.surface, borderRadius: 12,
+          border: "1px solid " + ink.border })) : [caption(open ? "Открытых вопросов нет." : "Решённых вопросов нет.")]
+      }).style({ gap: 8 }),
+    ).style({ gap: 8 })
+  }
+  return {
+    visible: () => visible.value,
+    close: () => { visible.value = false },
+    bar: UIRow(
+      smallButton("Диалог", () => { visible.value = false }, () => !visible.value).named("dialogue-tab"),
+      smallButton("Вопросы", open, () => visible.value).named("questions-tab"),
+    ).style({ px: 16, pb: 5, gap: 6 }),
+    body: UIScrollable(UIColumn(
+      section("Уточнить", true), section("Решено", false),
+    ).style({ px: 16, pt: 12, pb: "comfort-bottom", gap: 18 }))
+      .style({ flexGrow: 1, flexShrink: 1, display: () => visible.value ? "flex" : "none" }),
+  }
 }
 
 export function messageSelection(
@@ -89,16 +158,39 @@ export function timeline(
 ) {
   const destination = signal({ anchor: options.startAt?.turnIds[0], links: options.startAt?.turnIds ?? [] })
   let list: UIVirtualizedList<Row> | undefined
+  let viewport: { lastKey?: string; tail?: { key: string; node: UIColumn | UIRow } } = {}
+  let pendingReveal = false
+  let revealVersion = 0
+  function scrollToEnd() {
+    const frame = list?.getBoundingClientRect()
+    if (!frame?.height || !viewport.lastKey) return
+    const tail = viewport.tail?.key === viewport.lastKey ? viewport.tail.node.getBoundingClientRect() : null
+    if (!tail?.height || tail.top > frame.bottom + frame.height || tail.bottom < frame.top) {
+      // A new inverted window reaches the end without jumping across unmounted rows.
+      destination.value = { anchor: undefined, links: [] }
+    } else if (tail.bottom > frame.bottom) list?.scrollToEnd(false)
+  }
+  function reveal() {
+    if (!pendingReveal) return
+    pendingReveal = false
+    scrollToEnd()
+  }
   function jump(question: Question) {
-    const anchor = question.turnIds.find(id => list?.getItem("m:" + id))
+    const anchor = question.turnIds.find(id => read().messages.some(message => message.id === id))
     if (!anchor) return
     destination.value = { anchor, links: question.turnIds }
   }
 
   function makeList({ anchor, links }: typeof destination.value) {
+    const window: typeof viewport = {}
+    viewport = window
     let previous = new Map<string, Row>()
     const includeEarlier = signal(!anchor)
     const linked = new Set(links)
+    function track<T extends UIColumn | UIRow>(row: Row, node: T) {
+      if (row.key === window.lastKey) window.tail = { key: row.key, node }
+      return node
+    }
     const next = UIVirtualizedList<Row>({
       inverted: options.follow && !anchor,
       keyOf: row => row.key,
@@ -126,6 +218,7 @@ export function timeline(
           })
           return [row, ...linked]
         })
+        window.lastKey = rows[rows.length - 1]?.key
         previous = new Map(rows.map(row => [row.key, row]))
         if (includeEarlier.value) return rows
         // Mount the source first, then prepend older rows without moving the viewport.
@@ -137,7 +230,7 @@ export function timeline(
         if ("question" in row) {
           const question = row.question
           const open = isOpenQuestion(question)
-          return UIColumn(
+          return track(row, UIColumn(
             UIButton(UIColumn(
               UIText(open ? "Уточнить" : "Решено").style({ fontSize: 12, color: ink.clay, fontWeight: 600 }),
               UIText(question.text).style({ fontSize: 16, lineHeight: "1.30em" }),
@@ -146,12 +239,12 @@ export function timeline(
             ).style({ gap: 4, flexGrow: 1, flexBasis: 0 })).style({
               justifyContent: "flex-start", minHeight: 52, $pressed: { opacity: 0.64 },
             }).onClick(() => jump(question)).named("jump-to-question"),
-            !open ? UIText(question.agreement?.answer ?? "").style({
+            !open ? UIText(questionAnswer(question)).style({
               fontSize: 14, color: ink.clay, lineClamp: 2,
             }) : null,
             options.editQuestion ? smallButton(open ? "Ответить" : "Ответ", () => options.editQuestion?.(question))
               .style({ alignSelf: "flex-start" }).named("edit-decisions") : null,
-          ).style({ mx: 16, my: 5, p: 11, gap: 3, borderRadius: 13, bgColor: ink.peach })
+          ).style({ mx: 16, my: 5, p: 11, gap: 3, borderRadius: 13, bgColor: ink.peach }))
         }
         const { message, name } = row
         const select = options.selection
@@ -172,18 +265,20 @@ export function timeline(
             else options.editMessage?.(message)
           }).onLongPress(() => select?.start(message.id)).named("message-" + message.id)
           : UIColumn(bubble).style({ ...padding, bgColor: color }).named("message-" + message.id)
-        return UIRow(content).style({ px: 16, py: 4, justifyContent: message.speaker === 1 ? "flex-end" : "flex-start" })
+        return track(row, UIRow(content).style({
+          px: 16, py: 4, justifyContent: message.speaker === 1 ? "flex-end" : "flex-start",
+        }))
       },
-    }).style({ flexGrow: 1, flexShrink: 1, keyboardDismissMode: "scroll" }).named("dialogue")
+    }).style({ flexGrow: 1, flexShrink: 1,
+      keyboardDismissMode: options.follow ? "none" : "interactive" }).named("dialogue")
 
-    if (anchor) {
-      let firstLayout = true
-      next.onLayout(({ height }) => {
-        if (!firstLayout || height <= 0) return
-        firstLayout = false
-        setTimeout(() => { includeEarlier.value = true }, 16)
-      })
-    }
+    let previousHeight = 0
+    next.onLayout(({ height }) => {
+      if (height <= 0) return
+      if (!previousHeight && anchor) setTimeout(() => { includeEarlier.value = true }, 16)
+      if (previousHeight && previousHeight !== height && pendingReveal) setTimeout(reveal, 0)
+      previousHeight = height
+    })
     return next
   }
 
@@ -192,5 +287,13 @@ export function timeline(
     list = makeList(destination.value)
     return [list]
   }).style({ flexGrow: 1, flexShrink: 1 })
-  return { node, scrollToEnd: () => list?.scrollToEnd(true) }
+  return {
+    node, jump, scrollToEnd,
+    revealComposer: () => {
+      pendingReveal = true
+      const version = ++revealVersion
+      setTimeout(() => { if (version === revealVersion) reveal() }, 180)
+    },
+    cancelReveal: () => { pendingReveal = false },
+  }
 }

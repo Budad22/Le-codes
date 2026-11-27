@@ -7,7 +7,7 @@ export type Entry = {
   messages: Message[]
   questions: Question[]
   summary: string
-  folder?: string
+  folders: string[]
   revision?: number
   speakers?: [string, string]
 }
@@ -46,19 +46,23 @@ function question(value: unknown): value is Question {
     && Array.isArray(value.turnIds) && value.turnIds.length > 0 && value.turnIds.every(text)
     && (value.note === undefined || text(value.note))
     && (value.agreement === undefined || agreement(value.agreement))
+    && (value.answer === undefined || text(value.answer))
+    && (value.resolved === undefined || typeof value.resolved === "boolean")
     && (value.suggested === undefined || typeof value.suggested === "boolean")
 }
 
 function readEntry(value: unknown): Entry {
   if (!record(value) || !text(value.id) || !text(value.date) || !text(value.title)
     || !text(value.summary) || !(value.folder === undefined || text(value.folder))
+    || (value.folders !== undefined && (!Array.isArray(value.folders) || !value.folders.every(text)))
     || !(value.speakers === undefined || pair(value.speakers, text))
     || !(value.revision === undefined || (typeof value.revision === "number"
       && Number.isSafeInteger(value.revision) && value.revision > 0))) {
     throw new Error("Invalid meeting")
   }
   const { id, date, title, summary, folder, speakers, revision } = value
-  const base = { id, date, title, summary, folder, speakers, revision }
+  const folders = [...new Set((value.folders as string[] | undefined) ?? (folder ? [folder] : []))].filter(Boolean)
+  const base = { id, date, title, summary, folders, speakers, revision }
   if (value.messages === undefined && value.questions === undefined) {
     if (!pair(value.quotes, text) || !text(value.question) || !(value.note === undefined || text(value.note))
       || !(value.agreement === undefined || agreement(value.agreement))) throw new Error("Invalid old meeting")
@@ -90,7 +94,7 @@ export function loadHistory(): Journal {
   }
   const entries = (saved.entries as unknown[]).map(readEntry)
   const folders = new Set<string>(saved.folders ?? [])
-  for (const entry of entries) if (entry.folder) folders.add(entry.folder)
+  for (const entry of entries) for (const folder of entry.folders) folders.add(folder)
   folders.delete("")
   return { entries, folders: [...folders] }
 }

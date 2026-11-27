@@ -15,11 +15,15 @@ export type Question = {
   turnIds: string[]
   note?: string
   agreement?: { answer: string; confirmed: [boolean, boolean] }
+  answer?: string
+  resolved?: boolean
   suggested?: boolean
 }
 
 export const isOpenQuestion = (question: Question) =>
-  !question.agreement?.confirmed.every(Boolean)
+  !(question.resolved ?? question.agreement?.confirmed.every(Boolean))
+
+export const questionAnswer = (question: Question) => question.answer ?? question.agreement?.answer ?? ""
 
 export function dialogueFromAudio(turns: readonly Turn[]): Omit<Message, "id">[] {
   const speakers = new Map<string, number>()
