@@ -1,0 +1,10 @@
+{
+  "name": "Save an open question",
+  "steps": [
+    { "tap": "new-meeting", "expect": { "text": "Новая встреча" } },
+    { "tap": "example-0" },
+    { "tap": "open-review", "expect": { "text": "Что именно сдаём в пятницу?" } },
+    { "tap": "save-meeting", "expect": { "text": "Открытый вопрос" } },
+    { "tap": "back-to-meetings", "expect": { "text": "Что именно сдаём в пятницу?" } }
+  ]
+}
