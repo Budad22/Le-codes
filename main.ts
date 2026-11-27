@@ -4,7 +4,7 @@ import type { Message, Question, Speaker } from "./src/meeting/dialogue"
 import type { Analysis, MeetingProcessing } from "./src/contracts/meeting-engine"
 import type { Entry } from "./src/meeting/history"
 import { audioInput } from "./src/ui/audio-input"
-import { smallButton, speakerName, timeline } from "./src/ui/dialogue"
+import { messageSelection, smallButton, speakerName, timeline } from "./src/ui/dialogue"
 import { chooseFolder, folderLabel, journalSections, saveMeeting, showEntry } from "./src/ui/journal"
 import { action, caption, demoRow, field, frame, heading, homeIntro, ink, page } from "./src/ui/notebook"
 
@@ -41,20 +41,30 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
     append(dialogueFromAudio(turns))
   }, processing ? file => processing.transcribeFile(file) : undefined)
 
-  const input = UITextArea().style({
-    minHeight: 44, maxHeight: 94, px: 11, py: 9, flexBasis: 0, flexGrow: 1,
+  const input = UIInput().style({
+    height: 44, px: 12, flexBasis: 0, flexGrow: 1, enterKey: "send",
     borderRadius: 12, border: "1px solid " + ink.border, bgColor: ink.surface,
     placeholder: "Реплика", placeholderColor: ink.textMuted, fontSize: 16,
     $focused: { borderColor: ink.accent },
+  }).onSubmit(value => {
+    send(value)
+    if (device.platform === "desktop" || device.platform === "web") {
+      setTimeout(() => { if (!closed && !selection.isActive()) input.focus() }, 0)
+    }
   }).named("chat-input")
 
-  function send() {
-    const text = input.value.trim()
+  function send(value = input.value) {
+    const text = value.trim()
     if (!text) return
     append([{ speaker: speaker.value, text }])
     input.value = ""
     setTimeout(chat.scrollToEnd, 0)
   }
+
+  const selection = messageSelection(() => messages.value, (text, turnIds) => {
+    questions.value = [...questions.value, { id: nextId(), text, turnIds }]
+    feedback.value = ""
+  }, () => input.blur())
 
   function editMessage(message: Message) {
     const edit = field("Реплика")
@@ -234,9 +244,10 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
   }
 
   const chat = timeline(() => ({ messages: messages.value, questions: questions.value, speakers: names.value }),
-    { editMessage, follow: true })
+    { editMessage, follow: true, selection })
 
   function back() {
+    if (selection.isActive()) { selection.clear(); return }
     closed = true
     audio.close()
     Router.pop()
@@ -248,18 +259,21 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
         UIText(initial ? "Правка встречи" : "Новая встреча").style({ fontSize: 21, fontWeight: 600 }),
         UIText(() => folderLabel(folder.value)).style({ fontSize: 13, color: ink.textMuted, lineClamp: 1 }),
       ).style({ gap: 3, flexGrow: 1, flexBasis: 0 }),
-      smallButton("Сохранить", save).style({ bgColor: ink.lavender }).named("save-meeting"),
+      smallButton("Сохранить", save, () => true)
+        .style({ display: () => selection.isActive() ? "none" : "flex" }).named("save-meeting"),
     ).style({ px: 16, pt: 10, pb: 5, gap: 6, alignItems: "center" }),
     UIRow(
       smallButton("Аудио", openAudio).named("open-audio-input"),
       audio.canDictate ? smallButton(() => audio.listening() ? "Стоп" : "Слушать", audio.toggleLive) : null,
       smallButton("Разбор", () => { void review() }).named("open-review"),
+      selection.button,
       smallButton("Ещё", () => Router.push(page([
         heading("Встреча"),
         demoRow("Участники", editNames),
         demoRow("Папка", () => chooseFolder(value => { folder.value = value })),
       ], () => Router.pop()))),
-    ).style({ px: 12, gap: 4, flexWrap: "wrap" }),
+    ).style({ px: 12, gap: 4, flexWrap: "wrap", display: () => selection.isActive() ? "none" : "flex" }),
+    selection.toolbar,
     UIColumn(() => messages.value.length ? [] : [
       smallButton("Открыть пример", showExamples).named("open-examples"),
     ]).style({ px: 16, pt: 7, alignItems: "flex-start" }),
@@ -273,9 +287,10 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
         ...([0, 1] as const).map(index => smallButton(() => speakerName(index, names.value),
           () => { speaker.value = index }, () => speaker.value === index).named("speaker-" + index)),
       ).style({ gap: 4, flexWrap: "wrap" }),
-      UIRow(input, smallButton("Добавить", send).style({ bgColor: ink.lavender }).named("send-message"))
+      UIRow(input, smallButton("Отправить", () => send(), () => true).named("send-message"))
         .style({ gap: 6, alignItems: "flex-end" }),
-    ).style({ px: 12, pt: 6, pb: "comfort-bottom", gap: 5, borderTop: "1px solid " + ink.border }),
+    ).style({ px: 12, pt: 6, pb: "comfort-bottom", gap: 5, borderTop: "1px solid " + ink.border,
+      display: () => selection.isActive() ? "none" : "flex" }),
   ).style({ flexGrow: 1, flexShrink: 1 }), back)
 }
 

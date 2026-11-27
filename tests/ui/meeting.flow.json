@@ -3,7 +3,7 @@
   "steps": [
     { "tap": "new-meeting" },
     { "type": "chat-input", "text": "Отправим отчёт в пятницу?" },
-    { "tap": "send-message", "expect": { "text": "Отправим отчёт в пятницу?" } },
+    { "key": "Enter", "ms": 40, "expect": { "text": "Отправим отчёт в пятницу?" } },
     { "tap": "speaker-1" },
     { "type": "chat-input", "text": "Сначала покажем черновик." },
     { "tap": "send-message", "expect": { "text": "Сначала покажем черновик." } },

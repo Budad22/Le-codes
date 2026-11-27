@@ -2,7 +2,7 @@ import { loadHistory, persistHistory } from "../meeting/history"
 import type { Entry, Journal } from "../meeting/history"
 import { isOpenQuestion } from "../meeting/dialogue"
 import type { Question } from "../meeting/dialogue"
-import { smallButton, speakerName, timeline } from "./dialogue"
+import { messageSelection, smallButton, speakerName, timeline } from "./dialogue"
 import { action, caption, demoRow, field, frame, heading, ink, page, sectionTitle } from "./notebook"
 
 const journal = signal<Journal>({ entries: [], folders: [] })
@@ -119,19 +119,29 @@ export function chooseFolder(select?: (folder?: string) => void) {
 export function showEntry(entry: Entry, justSaved = false, edit?: EditMeeting,
   returnToFolder?: () => void, startAt?: Question) {
   const current = computed(() => journal.value.entries.find(item => item.id === entry.id) ?? entry)
-  const back = returnToFolder ?? (() => justSaved ? Router.pop(0) : Router.pop())
+  const selection = messageSelection(() => current.value.messages, (text, turnIds) => {
+    const item = current.value
+    let sequence = item.questions.length + 1
+    while (item.questions.some(question => question.id === "linked-" + sequence)) sequence++
+    saveMeeting({ ...item, questions: [...item.questions, { id: "linked-" + sequence, text, turnIds }] })
+  })
+  const exit = returnToFolder ?? (() => justSaved ? Router.pop(0) : Router.pop())
+  const back = () => { if (selection.isActive()) selection.clear(); else exit() }
   return frame(UIColumn(
     UIColumn(
       UIText(() => current.value.title).style({ fontSize: 22, fontWeight: 600, lineClamp: 2 }),
       UIText(() => entry.date + " · " + folderLabel(current.value.folder))
         .style({ fontSize: 13, color: ink.textMuted, lineClamp: 1 }),
     ).style({ px: 16, pt: 12, pb: 6, gap: 4 }),
+    selection.toolbar,
     timeline(() => current.value, {
-      startAt: startAt?.turnIds[0],
+      startAt,
+      selection,
       editQuestion: question => Router.push(showDecisions(current.value, question)),
     }).node,
     UIRow(
       edit ? smallButton("Править", () => edit(current.value)).named("edit-transcript") : null,
+      selection.button,
       smallButton("Папка", () => chooseFolder(selected => {
         if (selected !== current.value.folder) saveMeeting({ ...current.value, folder: selected })
       })).named("move-meeting"),
@@ -141,6 +151,7 @@ export function showEntry(entry: Entry, justSaved = false, edit?: EditMeeting,
       ], () => Router.pop())))] : []),
       smallButton(returnToFolder ? "К папке" : "Готово", back).named("back-to-meetings"),
     ).style({ px: 12, pt: 6, pb: "comfort-bottom", gap: 4, flexWrap: "wrap",
+      display: () => selection.isActive() ? "none" : "flex",
       borderTop: "1px solid " + ink.border }),
   ).style({ flexGrow: 1, flexShrink: 1 }), back)
 }
