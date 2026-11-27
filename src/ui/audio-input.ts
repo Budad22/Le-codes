@@ -19,6 +19,7 @@ export function audioInput(
   const state = signal<"idle" | "starting" | "recording" | "busy" | "dictating" | "finishing">("idle")
   const status = signal("")
   const audio = signal<File | null>(null)
+  const transcribed = signal(false)
   const playing = signal(false)
   let player: AudioPlayer | undefined
   let recorder: AudioRecorder | undefined
@@ -47,6 +48,32 @@ export function audioInput(
   const close = () => {
     cancel()
     audio.value = null
+    transcribed.value = false
+  }
+
+  async function applyTranscript(file: File, operation: number) {
+    if (!transcribe) return
+    status.value = "Распознаём запись…"
+    try {
+      const turns = (await transcribe(file)).flatMap(turn =>
+        typeof turn?.text === "string" && turn.text.trim() ? [{
+          ...turn,
+          speakerId: typeof turn.speakerId === "string" ? turn.speakerId.trim() : undefined,
+        }] : [],
+      )
+      if (operation !== version) return
+      if (!turns.length) {
+        status.value = "Речь в этой записи не распознана."
+        return
+      }
+      fill(turns)
+      transcribed.value = true
+      status.value = turns.every(turn => turn.speakerId?.trim())
+        ? "Расшифровка добавлена. Проверьте участников."
+        : "Расшифровка добавлена. Назначьте авторов фрагментам без имени."
+    } catch {
+      if (operation === version) status.value = "Не удалось расшифровать файл. Можно повторить попытку."
+    }
   }
 
   async function start() {
@@ -90,7 +117,9 @@ export function audioInput(
         return
       }
       audio.value = result.file
+      transcribed.value = false
       status.value = "Запись готова."
+      await applyTranscript(result.file, operation)
     } catch (cause) {
       if (operation === version) status.value = message(cause)
     } finally {
@@ -115,7 +144,9 @@ export function audioInput(
         return
       }
       audio.value = picked
+      transcribed.value = false
       status.value = "Аудиофайл выбран."
+      await applyTranscript(picked, operation)
     } catch {
       if (operation === version) status.value = "Не удалось открыть аудиофайл."
     } finally {
@@ -125,22 +156,12 @@ export function audioInput(
 
   async function analyzeAudio() {
     const file = audio.value
-    if (!file || !transcribe || state.value !== "idle") return
+    if (!file || !transcribe || transcribed.value || state.value !== "idle") return
     const operation = ++version
     stopPlayback()
     state.value = "busy"
-    status.value = "Распознаём запись…"
     try {
-      const turns = await transcribe(file)
-      if (operation !== version) return
-      if (!turns.some(turn => turn.text.trim())) {
-        status.value = "Речь в этой записи не распознана."
-        return
-      }
-      fill(turns)
-      status.value = "Проверьте расшифровку перед разбором."
-    } catch (cause) {
-      if (operation === version) status.value = message(cause)
+      await applyTranscript(file, operation)
     } finally {
       if (operation === version) state.value = "idle"
     }
@@ -169,22 +190,24 @@ export function audioInput(
     if (!dictation || state.value !== "idle") return
     const current = new SpeechRecognizer()
     const operation = ++version
-    const prefix = input?.value.trim()
     const recognized: Turn[] = []
-    let heard = false
+    let partial = ""
     speech = current
     input?.blur()
     stopPlayback()
     state.value = "starting"
     status.value = "Запрашиваем доступ для диктовки…"
     current.addEventListener("result", result => {
-      if (operation !== version || !result.isFinal || !result.transcript.trim()) return
-      heard = true
+      if (operation !== version) return
       const text = result.transcript.trim()
-      if (input) input.value = [prefix, text].filter(Boolean).join(" ")
-      else recognized.push({ id: "spoken-" + recognized.length, text })
-      status.value = input ? "Реплику можно отредактировать."
-        : "Распознано фрагментов: " + recognized.length
+      if (!text) return
+      if (!result.isFinal) {
+        partial = text
+        return
+      }
+      partial = ""
+      recognized.push({ id: "spoken-" + recognized.length, text })
+      if (!input) status.value = "Распознано фрагментов: " + recognized.length
     })
     current.addEventListener("error", code => {
       if (operation === version) status.value = message(code)
@@ -193,16 +216,23 @@ export function audioInput(
       if (operation !== version) return
       speech = undefined
       state.value = "idle"
-      if (recognized.length) {
+      if (partial && partial !== recognized[recognized.length - 1]?.text) {
+        recognized.push({ id: "spoken-" + recognized.length, text: partial })
+      }
+      if (recognized.length && input) {
+        input.value = [input.value.trim(), ...recognized.map(turn => turn.text)].filter(Boolean).join("\n")
+        status.value = "Реплика добавлена выбранному участнику. Проверьте текст."
+      } else if (recognized.length) {
         fill(recognized)
-        status.value = "Проверьте реплики и подпишите участников."
-      } else if (!heard && (status.value === "Слушаем реплику…" || status.value === "Слушаем разговор…")) {
+        status.value = "Назначьте участников в разделе «Фрагменты без автора»."
+      } else if (status.value === "Слушаем реплику…" || status.value === "Слушаем разговор…"
+        || status.value === "Завершаем диктовку…") {
         status.value = message("noSpeech")
       }
     })
     try {
       await current.start({
-        language: "ru-RU", onDevice: true, interimResults: false, continuous: input === undefined,
+        language: "ru-RU", onDevice: true, interimResults: true, continuous: input === undefined,
       })
       if (operation !== version) current.abort()
       else if (speech === current) {
@@ -217,7 +247,13 @@ export function audioInput(
     }
   }
 
-  const node = UIColumn(
+  function finishDictation() {
+    state.value = "finishing"
+    status.value = "Завершаем диктовку…"
+    speech?.stop()
+  }
+
+  const createView = () => UIColumn(
     sectionTitle("Диктофон и файлы"),
     UIColumn(() => {
       const file = audio.value
@@ -227,10 +263,7 @@ export function audioInput(
           demoRow("Отменить запись", cancel),
         ]
         case "dictating": return [
-          demoRow("Завершить диктовку", () => {
-            state.value = "finishing"
-            speech?.stop()
-          }),
+          demoRow("Завершить диктовку", finishDictation),
           demoRow("Отменить диктовку", cancel),
         ]
         case "starting":
@@ -242,7 +275,9 @@ export function audioInput(
           demoRow("Импортировать аудиофайл", () => { void pickFile() }).named("import-audio"),
           file ? caption(file.name) : null,
           file ? demoRow(playing.value ? "Остановить" : "Прослушать", () => play(file)) : null,
-          file && transcribe ? demoRow("Расшифровать запись", () => { void analyzeAudio() }) : null,
+          file && transcribe && !transcribed.value
+            ? demoRow("Повторить расшифровку", () => { void analyzeAudio() }) : null,
+          file && transcribed.value ? caption("Текст добавлен к репликам.") : null,
           file && !transcribe ? caption("Расшифровка файлов пока недоступна. Можно прослушать и внести реплики вручную.") : null,
           file ? demoRow("Оставить только текст", close).named("discard-draft-audio") : null,
         ]
@@ -252,12 +287,9 @@ export function audioInput(
   ).style({ gap: 5 })
 
   return {
-    node, close, suspend: cancel, active: () => state.value !== "idle",
+    createView, close, suspend: cancel, active: () => state.value !== "idle",
     dictationControls: dictation ? UIColumn(() => [
-      state.value === "dictating" ? demoRow("Завершить диктовку", () => {
-        state.value = "finishing"
-        speech?.stop()
-      }) : null,
+      state.value === "dictating" ? demoRow("Завершить диктовку", finishDictation) : null,
       state.value !== "idle" ? demoRow("Отменить диктовку", cancel) : null,
       status.value ? caption(status.value) : null,
     ]) : null,

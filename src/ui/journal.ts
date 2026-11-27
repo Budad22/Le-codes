@@ -111,12 +111,12 @@ export function chooseFolder(select?: (folder?: string) => void) {
   ], () => Router.pop()))
 }
 
-export function showEntry(entry: Entry, justSaved = false, edit?: EditMeeting) {
+export function showEntry(entry: Entry, justSaved = false, edit?: EditMeeting, returnToFolder?: () => void) {
   const savedLabel = UIText("✓  Сохранено в журнале").style({
     color: ink.accent, fontWeight: 600, fontSize: 14,
   })
   const current = computed(() => journal.value.entries.find(item => item.id === entry.id) ?? entry)
-  const back = () => justSaved ? Router.pop(0) : Router.pop()
+  const back = returnToFolder ?? (() => justSaved ? Router.pop(0) : Router.pop())
   const screen = page([
     justSaved ? savedLabel : null,
     UIColumn(() => [heading(current.value.title)]),
@@ -147,7 +147,8 @@ export function showEntry(entry: Entry, justSaved = false, edit?: EditMeeting) {
     UIColumn(() => [demoRow("Папка: " + folderLabel(current.value.folder), () => chooseFolder(selected => {
       if (selected !== current.value.folder) saveMeeting({ ...current.value, folder: selected })
     })).named("move-meeting")]),
-    action(justSaved ? "К встречам" : "Назад к списку", back).named("back-to-meetings"),
+    action(returnToFolder ? "К папке" : justSaved ? "К встречам" : "Назад к списку", back)
+      .named("back-to-meetings"),
   ], back)
   return justSaved ? screen.onOpen(() => {
     savedLabel.animateFrom({ opacity: 0.25, duration: 180 })
@@ -199,9 +200,10 @@ function showDecisions(entry: Entry) {
   ], () => Router.pop())
 }
 
-function showFolder(folder: string, edit: EditMeeting) {
+function showFolder(folder: string, edit: EditMeeting, create: (folder: string) => void) {
   return page([
     heading(folderLabel(folder)),
+    action("Новая встреча", () => create(folder)).named("new-meeting-in-folder"),
     UIColumn(() => {
       const group = folders.value.get(folder) ?? []
       return [
@@ -236,7 +238,7 @@ function showOpenQuestions(edit: EditMeeting, folder?: string) {
   ], () => Router.pop())
 }
 
-export function journalSections(edit: EditMeeting) {
+export function journalSections(edit: EditMeeting, create: (folder: string) => void) {
   return [
     UIColumn(() => [journalRow("Открытые вопросы", "Вопросов: " + openQuestions.value.length,
       () => Router.push(showOpenQuestions(edit)),
@@ -244,7 +246,7 @@ export function journalSections(edit: EditMeeting) {
     sectionTitle("Папки с репликами"),
     demoRow("Новая папка", () => chooseFolder()).named("new-folder"),
     UIColumn(() => readable ? [...folders.value].map(([folder, group]) => journalRow(
-      folderLabel(folder), "Встреч: " + group.length, () => Router.push(showFolder(folder, edit)),
+      folderLabel(folder), "Встреч: " + group.length, () => Router.push(showFolder(folder, edit, create)),
     ).named(folder ? "journal-folder" : "unfiled-folder")) : [caption(
       "Не удалось открыть локальную историю.",
     )]).style({ gap: 8 }),

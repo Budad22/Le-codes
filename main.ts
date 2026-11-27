@@ -1,6 +1,7 @@
 import { analyzeExample, examples } from "./src/meeting/examples"
 import type { MeetingProcessing, Turn } from "./src/contracts/meeting-engine"
 import type { Entry } from "./src/meeting/history"
+import { splitTranscript } from "./src/meeting/transcript"
 import { audioInput } from "./src/ui/audio-input"
 import { chooseFolder, folderLabel, journalSections, saveMeeting, showEntry } from "./src/ui/journal"
 import {
@@ -9,14 +10,14 @@ import {
 
 let nextMeeting = 0
 
-function compose(initial?: Entry, processing?: MeetingProcessing) {
+function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?: string) {
   const first = field("Первый участник", "Например, «Финал в пятницу?»")
   const second = field("Второй участник", "Что прозвучало в ответ?")
   first.input.named("first-turn")
   second.input.named("second-turn")
   const feedback = signal("")
   const selectedExample = signal("")
-  const folder = signal(initial?.folder)
+  const folder = signal(initial ? initial.folder : sourceFolder || undefined)
   const speakerNames = signal<[string, string]>(initial?.speakers ?? ["", ""])
   first.input.value = initial?.quotes[0] ?? ""
   second.input.value = initial?.quotes[1] ?? ""
@@ -26,15 +27,20 @@ function compose(initial?: Entry, processing?: MeetingProcessing) {
   const id = initial?.id ?? (date.getTime() + "-" + (++nextMeeting))
   let reviewPending = false
   let closed = false
-  const audio = audioInput(turns => {
-    const speakers = [...new Set(turns.flatMap(turn => turn.speakerId ? [turn.speakerId] : []))]
-    const texts: [string[], string[]] = [[], []]
-    turns.forEach(turn => {
-      if (turn.text.trim()) texts[speakers[1] && turn.speakerId === speakers[1] ? 1 : 0].push(turn.text)
-    })
-    for (const [i, input] of [first.input, second.input].entries()) {
-      input.value = [input.value.trim(), ...texts[i]].filter(Boolean).join("\n")
+  const unassigned = signal<{ id: number; text: string }[]>([])
+  let nextFragment = 0
+  const inputs = [first.input, second.input] as const
+  function append(index: 0 | 1, chunks: string[]) {
+    if (chunks.length) {
+      const input = inputs[index]
+      input.value = [input.value.trim(), ...chunks].filter(Boolean).join("\n")
     }
+  }
+  const audio = audioInput(turns => {
+    const { speakers, unassigned: pending } = splitTranscript(turns)
+    append(0, speakers[0])
+    append(1, speakers[1])
+    unassigned.value = [...unassigned.value, ...pending.map(text => ({ id: ++nextFragment, text }))]
   }, processing ? file => processing.transcribeFile(file) : undefined)
 
   function editNames() {
@@ -60,6 +66,10 @@ function compose(initial?: Entry, processing?: MeetingProcessing) {
     if (reviewPending || closed) return
     if (audio.active()) {
       feedback.value = "Завершите или отмените диктовку перед разбором."
+      return
+    }
+    if (unassigned.value.length) {
+      feedback.value = "Назначьте участников распознанным фрагментам перед разбором."
       return
     }
     const a = first.input.value.trim()
@@ -156,7 +166,8 @@ function compose(initial?: Entry, processing?: MeetingProcessing) {
         audio.close()
         question.input.blur()
         if (initial) Router.pop(-2)
-        else Router.replace(showEntry(entry, true, item => Router.push(compose(item, processing))))
+        else Router.replace(showEntry(entry, true, item => Router.push(compose(item, processing)),
+          sourceFolder === undefined ? undefined : () => Router.pop(-2)))
       }).named("save-meeting"),
       UIColumn(() => saveError.value ? [
         UIText(saveError.value).style({ color: ink.danger, fontSize: 14 }),
@@ -168,6 +179,7 @@ function compose(initial?: Entry, processing?: MeetingProcessing) {
 
   return page([
     heading(initial ? "Редактирование встречи" : "Новая встреча"),
+    sourceFolder !== undefined ? caption("Папка: " + folderLabel(sourceFolder)) : null,
     caption("Добавьте реплики, которые хотите сохранить."),
     demoRow("Записать или импортировать аудио", () => {
       if (reviewPending) return
@@ -176,7 +188,8 @@ function compose(initial?: Entry, processing?: MeetingProcessing) {
       Router.push(page([
         heading("Аудио встречи"),
         caption("Записывайте разговор с согласия участников. В историю сохраняется текст встречи."),
-        audio.node,
+        audio.createView(),
+        action("К репликам", back).named("audio-to-turns"),
       ], back))
     }).named("open-audio-input"),
     first.node,
@@ -184,6 +197,20 @@ function compose(initial?: Entry, processing?: MeetingProcessing) {
     second.node,
     audio.dictate(second.input),
     audio.dictationControls,
+    UIColumn(() => unassigned.value.length ? [
+      sectionTitle("Фрагменты без автора"),
+      ...unassigned.value.map(fragment => UIColumn(
+        caption(fragment.text),
+        ...([0, 1] as const).map(index => demoRow(
+          speakerNames.value[index] || (index === 0 ? "Первому участнику" : "Второму участнику"),
+          () => {
+            append(index, [fragment.text])
+            unassigned.value = unassigned.value.filter(item => item.id !== fragment.id)
+            feedback.value = ""
+          },
+        ).named("assign-fragment-" + index)),
+      ).style({ gap: 4 })),
+    ] : []).style({ gap: 8 }),
     action("Открыть разбор", () => { void review() }).named("open-review"),
     demoRow("Имена участников", editNames),
     UIColumn(() => feedback.value ? [UIText(feedback.value).style({
@@ -207,7 +234,8 @@ function startApp(processing?: MeetingProcessing) {
   Router.init(page([
     homeIntro(),
     action("Новая встреча", () => Router.push(compose(undefined, processing))).named("new-meeting"),
-    ...journalSections(entry => Router.push(compose(entry, processing))),
+    ...journalSections(entry => Router.push(compose(entry, processing)),
+      folder => Router.push(compose(undefined, processing, folder))),
   ]))
 }
 

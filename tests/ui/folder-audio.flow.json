@@ -1,0 +1,19 @@
+{
+  "name": "Create a meeting inside a folder and reopen audio",
+  "steps": [
+    { "tap": "new-folder" },
+    { "type": "folder-name", "text": "Редакция" },
+    { "tap": "use-folder-name" },
+    { "tap": "journal-folder", "expect": { "text": "В этой папке пока нет встреч." } },
+    { "tap": "new-meeting-in-folder", "expect": { "text": "Папка: Редакция" } },
+    { "tap": "open-audio-input", "expect": { "text": "Диктофон и файлы" } },
+    { "tap": "screen-back" },
+    { "tap": "open-audio-input", "expect": { "text": "Импортировать аудиофайл" } },
+    { "tap": "audio-to-turns" },
+    { "tap": "example-0" },
+    { "tap": "open-review", "expect": { "text": "Папка: Редакция" } },
+    { "tap": "save-meeting", "expect": { "text": "К папке" } },
+    { "tap": "back-to-meetings", "expect": { "text": "Финал или первая версия" } },
+    { "tap": "folder-questions", "expect": { "text": "Что именно сдаём в пятницу?" } }
+  ]
+}
