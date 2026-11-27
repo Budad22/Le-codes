@@ -98,6 +98,18 @@ def main():
     paused = np.concatenate((silence, samples[:cut], silence, samples[cut:], silence))
     assert_dialogue(transcript(url, token, audio_m4a(paused), "pauses.m4a")["turns"], 24_000)
     print("PASS AAC/M4A: three 24-second silences and exact words", flush=True)
+
+    mid_turn = round(4.4 * SAMPLE_RATE)
+    interrupted = np.concatenate((samples[:mid_turn], silence, samples[mid_turn:]))
+    turns = transcript(url, token, audio_m4a(interrupted), "same-speaker-pause.m4a")["turns"]
+    assert len(turns) == 3, turns
+    assert normalize(turns[0]["text"]) == REFERENCE[0], turns
+    assert normalize(turns[1]["text"] + " " + turns[2]["text"]) == REFERENCE[1], turns
+    assert all(turn.get("speakerId") for turn in turns), turns
+    assert turns[0]["speakerId"] != turns[1]["speakerId"] == turns[2]["speakerId"], turns
+    assert turns[2]["startMs"] - turns[1]["endMs"] >= 23_500, turns
+    print("PASS AAC/M4A: the same speaker resumes after 24 seconds", flush=True)
+
     assert transcript(url, token, audio_m4a(silence), "silence.m4a")["turns"] == []
     assert transcript(url, token, b"not audio", "bad.ogg", "failed")["error"] == "invalid_audio"
     print("PASS silence, invalid file and authentication", flush=True)

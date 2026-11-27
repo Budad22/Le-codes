@@ -75,18 +75,31 @@ export function serverTranscriber(connection: TranscriptionConnection): Transcri
     if (upload.status !== 202) throw new Error("server_unavailable")
     const { id } = upload.json()
     if (typeof id !== "string" || !/^[a-f0-9]{32}$/.test(id)) throw new Error("invalid_result")
-    const deadline = Date.now() + 30 * 60 * 1000
-    while (active() && Date.now() < deadline) {
-      const result = await request(connection, path + "/" + id)
-      if (!active()) return []
+    return waitForTranscript(connection, id, active)
+  }
+}
+
+async function waitForTranscript(connection: TranscriptionConnection, id: string, active: () => boolean) {
+  const deadline = Date.now() + 30 * 60 * 1000
+  let reconnectUntil: number | undefined
+  while (active() && Date.now() < deadline) {
+    const result = await request(connection, path + "/" + id).catch(() => null)
+    if (!active()) return []
+    if (result && ![0, 502, 503, 504].includes(result.status)) {
+      reconnectUntil = undefined
+      if (result.status === 401) throw new Error("unauthorized")
       if (result.status !== 200) throw new Error("server_unavailable")
       const payload = result.json()
       if (payload.state === "done") return decodeTurns(payload.turns)
       if (payload.state === "failed") throw new Error(payload.error)
       if (payload.state !== "running") throw new Error("invalid_result")
-      await new Promise<void>(resolve => { setTimeout(resolve, 2000) })
+    } else {
+      // Recover the existing job after a short network outage, without uploading again.
+      reconnectUntil ??= Date.now() + 45_000
+      if (Date.now() >= reconnectUntil) break
     }
-    if (!active()) return []
-    throw new Error("server_unavailable")
+    await new Promise<void>(resolve => { setTimeout(resolve, 2000) })
   }
+  if (!active()) return []
+  throw new Error("server_unavailable")
 }

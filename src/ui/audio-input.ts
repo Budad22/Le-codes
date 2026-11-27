@@ -87,9 +87,14 @@ export function audioInput(
       }
       fill(turns)
       transcribed.value = true
-      status.value = turns.every(turn => turn.speakerId?.trim())
-        ? "Расшифровка добавлена. Проверьте участников."
-        : "Расшифровка добавлена. Назначьте авторов фрагментам без имени."
+      const speakers = new Set(turns.map(turn => turn.speakerId))
+      if (turns.some(turn => !turn.speakerId)) {
+        status.value = "Расшифровка добавлена. У некоторых реплик нет автора."
+      } else if (speakers.size === 1) {
+        status.value = "Расшифровка добавлена. Найден один голос. Проверьте авторов."
+      } else {
+        status.value = "Расшифровка добавлена. Проверьте участников."
+      }
     } catch (cause) {
       if (operation === version) {
         const code = cause instanceof Error ? cause.message : ""

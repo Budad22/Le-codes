@@ -1,5 +1,6 @@
 """Audio decoding, verbatim ASR and word-to-speaker alignment."""
 from dataclasses import dataclass
+from functools import cached_property
 from pathlib import Path
 from typing import BinaryIO
 import os
@@ -8,6 +9,7 @@ import av
 import numpy as np
 import sherpa_onnx
 from faster_whisper import WhisperModel
+from faster_whisper.vad import VadOptions, get_speech_timestamps
 
 SAMPLE_RATE = 16_000
 MAX_SECONDS = 60 * 60
@@ -117,7 +119,8 @@ def dialogue(words: list[Word], voices: list[Voice]) -> list[dict]:
         owner = speaker_at(word, active)
         sentence_end = parts and parts[-1].rstrip().endswith((".", "!", "?", "…"))
         too_long = length >= 700 or (length >= 280 and sentence_end)
-        if parts and (owner != speaker or word.start - end > 1.4 or too_long):
+        gap = word.start - end
+        if parts and (owner != speaker or gap > 1.4 or (sentence_end and gap > 0.24) or too_long):
             flush()
             parts = []
             length = 0
@@ -130,23 +133,61 @@ def dialogue(words: list[Word], voices: list[Voice]) -> list[dict]:
     return turns
 
 
+def quiet_ranges(samples: np.ndarray, minimum: int) -> list[tuple[int, int]]:
+    frame = SAMPLE_RATE // 100
+    blocks = samples[:len(samples) // frame * frame].reshape(-1, frame)
+    power = np.einsum("ij,ij->i", blocks, blocks) / frame
+    boundaries = np.flatnonzero(np.diff(power < 0.0008 ** 2, prepend=False, append=False))
+    return [(int(start) * frame, int(end) * frame)
+            for start, end in zip(boundaries[::2], boundaries[1::2])
+            if (end - start) * frame >= minimum]
+
+
 def compact_for_diarization(samples: np.ndarray, words: list[Word]):
-    """Shorten only long silences; map each retained span to its original position."""
+    """Shorten long silences without changing the original timestamps."""
     edge = round(0.45 * SAMPLE_RATE)
     long_gap = 3 * SAMPLE_RATE
-    first = max(0, round(words[0].start * SAMPLE_RATE) - edge)
-    if first < long_gap:
-        first = 0
+    exact_edge = round(0.04 * SAMPLE_RATE)
+
+    stretches = [(round(words[0].start * SAMPLE_RATE), round(words[0].end * SAMPLE_RATE))]
+    for word in words[1:]:
+        start, end = round(word.start * SAMPLE_RATE), round(word.end * SAMPLE_RATE)
+        previous_start, previous_end = stretches[-1]
+        if start - previous_end > long_gap + 2 * edge:
+            stretches.append((start, end))
+        else:
+            stretches[-1] = previous_start, max(previous_end, end)
+
+    gaps = [(0, stretches[0][0])]
+    gaps.extend((left[1], right[0]) for left, right in zip(stretches, stretches[1:]))
+    gaps.append((stretches[-1][1], len(samples)))
+    if not any(right - left > long_gap for left, right in gaps):
+        return samples, [(0, 0, len(samples))]
+
+    # Word boundaries are estimated. Refine a cut only when the waveform confirms deep silence.
+    quiet = iter(quiet_ranges(samples, long_gap))
+    candidate = next(quiet, None)
     spans = []
-    start = first
-    for previous, following in zip(words, words[1:]):
-        left = round(previous.end * SAMPLE_RATE) + edge
-        right = round(following.start * SAMPLE_RATE) - edge
-        if right - left > long_gap:
-            spans.append((start, left))
-            start = right
-    end = round(words[-1].end * SAMPLE_RATE) + edge
-    spans.append((start, len(samples) if len(samples) - end < long_gap else end))
+    start = 0
+    for left, right in gaps:
+        if right - left <= long_gap:
+            continue
+        while candidate and candidate[1] < right - edge:
+            candidate = next(quiet, None)
+        precise = candidate and abs(candidate[0] - left) <= edge and abs(candidate[1] - right) <= edge
+        if precise:
+            cut_start, cut_end = candidate[0] + exact_edge, candidate[1] - exact_edge
+        else:
+            cut_start, cut_end = left + edge, right - edge
+        if left == 0:
+            cut_start = 0
+        if right == len(samples):
+            cut_end = right
+        if cut_start > start:
+            spans.append((start, cut_start))
+        start = cut_end
+    if start < len(samples):
+        spans.append((start, len(samples)))
     if spans == [(0, len(samples))]:
         return samples, [(0, 0, len(samples))]
 
@@ -180,6 +221,61 @@ def original_voices(detected, mapping) -> list[Voice]:
     return sorted(result, key=lambda voice: voice.start)
 
 
+def separated_speech(samples: np.ndarray, extractor) -> list[Voice]:
+    """Recover clear speaker splits when the diarizer has reported one voice."""
+    options = VadOptions(threshold=0.35, min_silence_duration_ms=240, speech_pad_ms=50)
+    regions = [(span["start"], span["end"]) for span in get_speech_timestamps(samples, options)
+               if span["end"] - span["start"] >= 0.7 * SAMPLE_RATE]
+    if len(regions) < 2:
+        return []
+
+    def fingerprint(index):
+        first, last = regions[index]
+        length = min(last - first, 6 * SAMPLE_RATE)
+        start = (first + last - length) // 2
+        stream = extractor.create_stream()
+        stream.accept_waveform(SAMPLE_RATE, samples[start:start + length])
+        stream.input_finished()
+        vector = np.asarray(extractor.compute(stream), dtype=np.float32)
+        norm = np.linalg.norm(vector)
+        return vector / norm if norm > 0 else vector
+
+    # Sample across the recording first so a long monologue need not embed every phrase.
+    indices = np.linspace(0, len(regions) - 1, min(48, len(regions)), dtype=int)
+    profiles = {index: fingerprint(index) for index in indices}
+    anchors = np.stack([profiles[index] for index in indices])
+    if not np.all(np.isfinite(anchors)) or np.any(np.linalg.norm(anchors, axis=1) == 0):
+        return []
+    similarity = anchors @ anchors.T
+    np.fill_diagonal(similarity, 1)
+    left, right = np.unravel_index(similarity.argmin(), similarity.shape)
+    if similarity[left, right] > 0.5:
+        return []
+    centers = anchors[[left, right]]
+    # Keep ambiguous matches out of the speaker centers.
+    scores = anchors @ centers.T
+    for speaker in range(2):
+        strong = (scores[:, speaker] >= 0.4) & (scores[:, speaker] - scores[:, 1 - speaker] >= 0.12)
+        center = anchors[strong].mean(axis=0)
+        centers[speaker] = center / np.linalg.norm(center)
+
+    voices = []
+    for index, (first, last) in enumerate(regions):
+        vector = profiles[index] if index in profiles else fingerprint(index)
+        scores = centers @ vector
+        speaker = int(scores.argmax())
+        if scores[speaker] < 0.4 or scores[speaker] - scores[1 - speaker] < 0.12:
+            continue
+        before = first - round(0.36 * SAMPLE_RATE)
+        after = last + round(0.18 * SAMPLE_RATE)
+        if index > 0:
+            before = max(before, (regions[index - 1][1] + first) // 2)
+        if index + 1 < len(regions):
+            after = min(after, (last + regions[index + 1][0]) // 2)
+        voices.append(Voice(max(0, before) / SAMPLE_RATE, min(len(samples), after) / SAMPLE_RATE, speaker))
+    return voices if len({voice.speaker for voice in voices}) == 2 else []
+
+
 class Transcriber:
     def __init__(self):
         models = Path(os.environ.get("MEETING_MODELS", "models"))
@@ -189,6 +285,10 @@ class Transcriber:
             os.environ.get("MEETING_ASR_MODEL", "turbo"), device=device,
             compute_type="int8" if device == "cpu" else "float16", cpu_threads=threads,
         )
+        self.embedding_config = sherpa_onnx.SpeakerEmbeddingExtractorConfig(
+            model=str(models / "3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx"),
+            num_threads=threads,
+        )
         config = sherpa_onnx.OfflineSpeakerDiarizationConfig(
             segmentation=sherpa_onnx.OfflineSpeakerSegmentationModelConfig(
                 pyannote=sherpa_onnx.OfflineSpeakerSegmentationPyannoteModelConfig(
@@ -197,16 +297,17 @@ class Transcriber:
                 ),
                 num_threads=threads,
             ),
-            embedding=sherpa_onnx.SpeakerEmbeddingExtractorConfig(
-                model=str(models / "3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx"),
-                num_threads=threads,
-            ),
+            embedding=self.embedding_config,
             clustering=sherpa_onnx.FastClusteringConfig(num_clusters=2),
             min_duration_on=0.15, min_duration_off=0.25,
         )
         if not config.validate():
             raise RuntimeError("Check the diarization model paths in MEETING_MODELS")
         self.diarizer = sherpa_onnx.OfflineSpeakerDiarization(config)
+
+    @cached_property
+    def embeddings(self):
+        return sherpa_onnx.SpeakerEmbeddingExtractor(self.embedding_config)
 
     def transcribe(self, source: BinaryIO) -> list[dict]:
         samples = read_audio(source)
@@ -228,4 +329,7 @@ class Transcriber:
         compacted, mapping = compact_for_diarization(samples, words)
         detected = self.diarizer.process(compacted).sort_by_start_time()
         voices = original_voices(detected, mapping)
+        established = {voice.speaker for voice in voices if voice.end - voice.start >= 0.85}
+        if len(established) < 2:
+            voices = separated_speech(samples, self.embeddings) or voices
         return dialogue(words, voices)
