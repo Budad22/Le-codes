@@ -1,5 +1,7 @@
 import { analyzeExample, examples } from "./src/meeting/examples"
+import type { MeetingProcessing, Turn } from "./src/contracts/meeting-engine"
 import type { Entry } from "./src/meeting/history"
+import { audioInput } from "./src/ui/audio-input"
 import { chooseFolder, folderLabel, journalSections, saveMeeting, showEntry } from "./src/ui/journal"
 import {
   action, caption, demoRow, field, heading, homeIntro, ink, page, questionNote, quote, sectionTitle,
@@ -7,41 +9,127 @@ import {
 
 let nextMeeting = 0
 
-function compose() {
+function compose(initial?: Entry, processing?: MeetingProcessing) {
   const first = field("Первый участник", "Например, «Финал в пятницу?»")
   const second = field("Второй участник", "Что прозвучало в ответ?")
+  first.input.named("first-turn")
+  second.input.named("second-turn")
   const feedback = signal("")
   const selectedExample = signal("")
-  const folder = signal<string | undefined>(undefined)
+  const folder = signal(initial?.folder)
+  const speakerNames = signal<[string, string]>(initial?.speakers ?? ["", ""])
+  first.input.value = initial?.quotes[0] ?? ""
+  second.input.value = initial?.quotes[1] ?? ""
   const date = new Date()
-  const dateLabel = String(date.getDate()).padStart(2, "0") + "."
-    + String(date.getMonth() + 1).padStart(2, "0") + "." + date.getFullYear()
-  const id = date.getTime() + "-" + (++nextMeeting)
-  let revision = 0
+  const dateLabel = initial?.date ?? (String(date.getDate()).padStart(2, "0") + "."
+    + String(date.getMonth() + 1).padStart(2, "0") + "." + date.getFullYear())
+  const id = initial?.id ?? (date.getTime() + "-" + (++nextMeeting))
+  let reviewPending = false
+  let closed = false
+  const audio = audioInput(turns => {
+    const speakers = [...new Set(turns.flatMap(turn => turn.speakerId ? [turn.speakerId] : []))]
+    const texts: [string[], string[]] = [[], []]
+    turns.forEach(turn => {
+      if (turn.text.trim()) texts[speakers[1] && turn.speakerId === speakers[1] ? 1 : 0].push(turn.text)
+    })
+    for (const [i, input] of [first.input, second.input].entries()) {
+      input.value = [input.value.trim(), ...texts[i]].filter(Boolean).join("\n")
+    }
+  }, processing ? file => processing.transcribeFile(file) : undefined)
 
-  function review() {
+  function editNames() {
+    if (reviewPending) return
+    const left = field("Имя первого участника", "Необязательно", true)
+    const right = field("Имя второго участника", "Необязательно", true)
+    left.input.value = speakerNames.value[0]
+    right.input.value = speakerNames.value[1]
+    Router.push(page([
+      heading("Участники"),
+      left.node,
+      right.node,
+      action("Сохранить имена", () => {
+        speakerNames.value = [left.input.value.trim(), right.input.value.trim()]
+        left.input.blur()
+        right.input.blur()
+        Router.pop()
+      }),
+    ], () => Router.pop()))
+  }
+
+  async function review() {
+    if (reviewPending || closed) return
+    if (audio.active()) {
+      feedback.value = "Завершите или отмените диктовку перед разбором."
+      return
+    }
     const a = first.input.value.trim()
     const b = second.input.value.trim()
-    if (!a || !b) {
-      feedback.value = "Добавьте обе реплики."
+    if (!a && !b) {
+      feedback.value = "Добавьте хотя бы одну реплику."
       return
     }
     first.input.blur()
     second.input.blur()
-    const analysis = analyzeExample([{ id: "first", text: a }, { id: "second", text: b }], ++revision)
+    const changed = !initial || a !== initial.quotes[0] || b !== initial.quotes[1]
+      || speakerNames.value.some((name, i) => name !== (initial.speakers?.[i] ?? ""))
+    const revision = (initial?.revision ?? (initial ? 1 : 0)) + Number(changed)
+    const names = speakerNames.value
+    const turns: [Turn, Turn] = [
+      { id: "first", text: a, speakerId: names[0] },
+      { id: "second", text: b, speakerId: names[1] },
+    ]
+    const source = turns.filter(turn => turn.text)
+    const sourceIds = new Set(source.map(turn => turn.id))
+    const demo = analyzeExample(turns, revision)
+    let analysis = demo
+    if (!demo && processing) {
+      reviewPending = true
+      feedback.value = "Проверяем готовность локальной модели…"
+      try {
+        const ready = await processing.prepare()
+        if (closed) return
+        if (!ready.analysis) throw new Error("Engine is not ready")
+        feedback.value = "Разбираем реплики…"
+        const candidate = await processing.analyze(source, revision)
+        if (closed || a !== first.input.value.trim() || b !== second.input.value.trim()
+          || names !== speakerNames.value) {
+          feedback.value = "Реплики изменились. Запустите разбор ещё раз."
+          return
+        }
+        if (candidate.revision !== revision || typeof candidate.summary !== "string"
+          || !Array.isArray(candidate.summaryTurnIds) || !candidate.summaryTurnIds.every(id => sourceIds.has(id))
+          || !Array.isArray(candidate.questions)) {
+          throw new Error("Invalid analysis result")
+        }
+        analysis = {
+          ...candidate,
+          questions: candidate.questions.filter(question =>
+            Array.isArray(question?.turnIds) && question.turnIds.length === 2
+            && question.turnIds[0] !== question.turnIds[1]
+            && question.turnIds.every((id: unknown) => typeof id === "string" && sourceIds.has(id))
+            && typeof question.topic === "string" && typeof question.question === "string"),
+        }
+      } catch {
+        if (!closed) feedback.value = "Локальный анализ недоступен. Реплики можно сохранить вручную."
+      } finally {
+        reviewPending = false
+      }
+      if (closed) return
+    } else feedback.value = ""
     const generatedQuestion = analysis?.questions[0]?.question
     const question = generatedQuestion
       ? field("Свой вариант вопроса", "Можно оставить предложенный", true)
       : field("Открытый вопрос", "Что нужно уточнить?", true)
+    if (!changed && initial) question.input.value = initial.question
     const saveError = signal("")
-    const summary = analysis?.summary ?? "Реплики записаны вручную."
+    const summary = (!changed ? initial?.summary : undefined) ?? analysis?.summary ?? "Реплики записаны вручную."
     let saved = false
     const note = generatedQuestion ? questionNote("Стоит уточнить", generatedQuestion) : null
     const reviewScreen = page([
-      UIColumn(heading("Разбор встречи"), caption(analysis ? "Демонстрационный разбор"
-        : "Запишите свой вопрос к этим репликам.")).style({ gap: 5 }),
+      UIColumn(heading("Разбор встречи"), caption(demo ? "Демонстрационный разбор"
+        : analysis ? "Локальный разбор" : "Запишите свой вопрос к этим репликам.")).style({ gap: 5 }),
       note,
-      UIColumn(quote(a, 1), quote(b, 2)).style({ gap: 8 }),
+      UIColumn(a ? quote(a, 1, names[0]) : null, b ? quote(b, 2, names[1]) : null).style({ gap: 8 }),
       ...(analysis && !generatedQuestion ? [caption(summary)] : []),
       question.node,
       UIColumn(() => [demoRow("Папка: " + folderLabel(folder.value), () => {
@@ -52,8 +140,11 @@ function compose() {
         if (saved) return
         const openQuestion = question.input.value.trim() || generatedQuestion || ""
         const entry: Entry = {
-          id, date: dateLabel, title: analysis?.questions[0]?.topic ?? "Встреча от " + dateLabel,
-          quotes: [a, b], summary, question: openQuestion, folder: folder.value,
+          id, date: dateLabel, title: (!changed ? initial?.title : undefined)
+            ?? analysis?.questions[0]?.topic ?? "Встреча от " + dateLabel,
+          quotes: [a, b], summary, question: openQuestion, folder: folder.value, speakers: speakerNames.value, revision,
+          note: initial?.note,
+          agreement: !changed && initial?.question === openQuestion ? initial.agreement : undefined,
         }
         try {
           saveMeeting(entry)
@@ -62,8 +153,10 @@ function compose() {
           return
         }
         saved = true
+        audio.close()
         question.input.blur()
-        Router.replace(showEntry(entry, true))
+        if (initial) Router.pop(-2)
+        else Router.replace(showEntry(entry, true, item => Router.push(compose(item, processing))))
       }).named("save-meeting"),
       UIColumn(() => saveError.value ? [
         UIText(saveError.value).style({ color: ink.danger, fontSize: 14 }),
@@ -74,11 +167,25 @@ function compose() {
   }
 
   return page([
-    heading("Новая встреча"),
-    caption("Добавьте две реплики, которые хотите сохранить."),
+    heading(initial ? "Редактирование встречи" : "Новая встреча"),
+    caption("Добавьте реплики, которые хотите сохранить."),
+    demoRow("Записать или импортировать аудио", () => {
+      if (reviewPending) return
+      audio.suspend()
+      const back = () => { audio.suspend(); Router.pop() }
+      Router.push(page([
+        heading("Аудио встречи"),
+        caption("Записывайте разговор с согласия участников. В историю сохраняется текст встречи."),
+        audio.node,
+      ], back))
+    }).named("open-audio-input"),
     first.node,
+    audio.dictate(first.input),
     second.node,
-    action("Открыть разбор", review).named("open-review"),
+    audio.dictate(second.input),
+    audio.dictationControls,
+    action("Открыть разбор", () => { void review() }).named("open-review"),
+    demoRow("Имена участников", editNames),
     UIColumn(() => feedback.value ? [UIText(feedback.value).style({
       color: ink.danger, fontSize: 14,
     })] : []),
@@ -93,11 +200,15 @@ function compose() {
     }).named("example-" + index)),
     UIColumn(() => selectedExample.value ? [caption(selectedExample.value)] : []),
     ).style({ gap: 5 }),
-  ], () => Router.pop())
+  ], () => { closed = true; audio.close(); Router.pop() })
 }
 
-Router.init(page([
-  homeIntro(),
-  action("Новая встреча", () => Router.push(compose())).named("new-meeting"),
-  ...journalSections(),
-]))
+function startApp(processing?: MeetingProcessing) {
+  Router.init(page([
+    homeIntro(),
+    action("Новая встреча", () => Router.push(compose(undefined, processing))).named("new-meeting"),
+    ...journalSections(entry => Router.push(compose(entry, processing))),
+  ]))
+}
+
+startApp()

@@ -1,4 +1,8 @@
 {
   "name": "Протокол встречи",
-  "icon": "assets/brand/protocol.png"
+  "icon": "assets/brand/protocol.png",
+  "plugins": {
+    "audio-recorder": "*",
+    "speech": "*"
+  }
 }

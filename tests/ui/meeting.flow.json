@@ -1,6 +1,11 @@
 {
   "name": "Find a saved question and move its meeting",
   "steps": [
+    { "tap": "new-folder", "expect": { "text": "Новая папка" } },
+    { "type": "folder-name", "text": "Проект Маяк" },
+    { "tap": "use-folder-name", "expect": { "text": "Проект Маяк" } },
+    { "tap": "journal-folder", "expect": { "text": "В этой папке пока нет встреч." } },
+    { "tap": "screen-back", "expect": { "text": "Папки с репликами" } },
     { "tap": "new-meeting", "expect": { "text": "Новая встреча" } },
     { "tap": "example-0" },
     { "tap": "open-review", "expect": { "text": "Что именно сдаём в пятницу?" } },
@@ -9,11 +14,25 @@
     { "tap": "open-questions", "expect": { "text": "Что именно сдаём в пятницу?" } },
     { "tap": "open-question-entry", "expect": { "text": "Финал в пятницу?" } },
     { "tap": "move-meeting", "expect": { "text": "Название новой папки" } },
-    { "type": "folder-name", "text": "Проект Маяк" },
-    { "tap": "use-folder-name", "expect": { "text": "Папка: Проект Маяк" } },
+    { "tap": "choose-folder-0", "expect": { "text": "Папка: Проект Маяк" } },
     { "tap": "back-to-meetings", "expect": { "text": "Открытые вопросы" } },
     { "tap": "screen-back", "expect": { "text": "Папки с репликами" } },
     { "tap": "journal-folder", "expect": { "text": "Проект Маяк" } },
-    { "tap": "folder-entry", "expect": { "text": "В пятницу покажем первую версию." } }
+    { "tap": "folder-questions", "expect": { "text": "Что именно сдаём в пятницу?" } },
+    { "tap": "screen-back", "expect": { "text": "Проект Маяк" } },
+    { "tap": "folder-entry", "expect": { "text": "В пятницу покажем первую версию." } },
+    { "tap": "edit-decisions" },
+    { "type": "personal-note", "text": "Уточню на созвоне" },
+    { "type": "shared-answer", "text": "В пятницу будет черновик" },
+    { "tap": "confirm-speaker-0" },
+    { "tap": "confirm-speaker-1" },
+    { "tap": "save-decisions", "expect": { "text": "Подтверждено обоими" } },
+    { "tap": "edit-decisions" },
+    { "type": "shared-answer", "text": "Черновик в четверг" },
+    { "tap": "save-decisions", "expect": { "text": "Открытый вопрос" } },
+    { "tap": "edit-transcript", "expect": { "text": "Редактирование встречи" } },
+    { "type": "first-turn", "text": "Показываем макет во вторник?" },
+    { "tap": "open-review", "expect": { "text": "Запишите свой вопрос к этим репликам." } },
+    { "tap": "save-meeting", "expect": { "text": "Показываем макет во вторник?" } }
   ]
 }

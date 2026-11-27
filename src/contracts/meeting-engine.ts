@@ -34,3 +34,10 @@ export interface MeetingEngine {
   stopPlayback(): Promise<void>
   purgeMedia(meetingId: string): Promise<void>
 }
+
+/** Optional engine entry point shared by audio recorded in the app and the system picker. */
+export type TranscribeAudioFile = (audio: File) => Promise<readonly Turn[]>
+
+export type MeetingProcessing = Pick<MeetingEngine, "prepare" | "analyze"> & {
+  transcribeFile: TranscribeAudioFile
+}

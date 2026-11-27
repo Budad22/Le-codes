@@ -1,18 +1,19 @@
-import { loadHistory, saveEntry } from "../meeting/history"
-import type { Entry } from "../meeting/history"
-import { action, caption, demoRow, heading, ink, page, questionNote, quote, sectionTitle } from "./notebook"
+import { isOpenQuestion, loadHistory, persistHistory } from "../meeting/history"
+import type { Entry, Journal } from "../meeting/history"
+import { action, caption, demoRow, field, heading, ink, page, questionNote, quote, sectionTitle } from "./notebook"
 
-const entries = signal<Entry[]>([])
+const journal = signal<Journal>({ entries: [], folders: [] })
 let readable = true
 try {
-  entries.value = loadHistory()
+  journal.value = loadHistory()
 } catch {
   readable = false
 }
 
 const folders = computed(() => {
-  const groups = new Map<string, Entry[]>()
-  for (const entry of entries.value) {
+  const { entries, folders } = journal.value
+  const groups = new Map<string, Entry[]>([["", []], ...folders.map(folder => [folder, []] as [string, Entry[]])])
+  for (const entry of entries) {
     const folder = entry.folder || ""
     const group = groups.get(folder)
     if (group) group.push(entry)
@@ -21,16 +22,31 @@ const folders = computed(() => {
   return groups
 })
 
-const openQuestions = computed(() => entries.value.filter(entry => entry.question.trim()))
-export const folderLabel = (folder?: string) => folder || "Без папки"
+const openQuestions = computed(() => journal.value.entries.filter(isOpenQuestion))
+const inbox = "Входящие"
+export const folderLabel = (folder?: string) =>
+  !folder ? inbox : folder === inbox ? folder + " (пользовательская)" : folder
+type EditMeeting = (entry: Entry) => void
 
-export function saveMeeting(entry: Entry) {
+function update(next: Journal) {
   if (!readable) throw new Error("Не удалось прочитать историю. Записи не перезаписаны.")
   try {
-    entries.value = saveEntry(entry, entries.value)
+    persistHistory(next)
   } catch {
     throw new Error("Не удалось сохранить изменения. Попробуйте ещё раз.")
   }
+  journal.value = next
+}
+
+export function saveMeeting(entry: Entry) {
+  const current = journal.value
+  const entries = current.entries.some(item => item.id === entry.id)
+    ? current.entries.map(item => item.id === entry.id ? entry : item)
+    : [entry, ...current.entries]
+  const folders = entry.folder && !current.folders.includes(entry.folder)
+    ? [...current.folders, entry.folder]
+    : current.folders
+  update({ entries, folders })
 }
 
 function journalRow(title: string, detail: string, click: () => void) {
@@ -43,7 +59,7 @@ function journalRow(title: string, detail: string, click: () => void) {
   }).onClick(click)
 }
 
-export function chooseFolder(select: (folder?: string) => void) {
+export function chooseFolder(select?: (folder?: string) => void) {
   const name = UIInput().style({
     height: 48, px: 12, fontSize: 16, placeholder: "Например, Проект «Маяк»", enterKey: "done",
     bgColor: ink.surface, border: "1px solid " + ink.border, borderRadius: 12, maxLength: 60,
@@ -52,7 +68,10 @@ export function chooseFolder(select: (folder?: string) => void) {
   const error = signal("")
   function apply(folder?: string) {
     try {
-      select(folder)
+      if (select) select(folder)
+      else if (folder && !journal.value.folders.includes(folder)) {
+        update({ ...journal.value, folders: [...journal.value.folders, folder] })
+      }
     } catch (cause) {
       error.value = cause instanceof Error ? cause.message : "Не удалось выбрать папку."
       return
@@ -60,7 +79,7 @@ export function chooseFolder(select: (folder?: string) => void) {
     name.blur()
     Router.pop()
   }
-  const names = [...folders.value.keys()].filter(Boolean).sort((left, right) => left.localeCompare(right))
+  const names = [...journal.value.folders].sort((left, right) => left.localeCompare(right))
   function useName() {
     const value = name.value.trim().replace(/\s+/g, " ")
     if (!value || value.length > 60) {
@@ -68,41 +87,65 @@ export function chooseFolder(select: (folder?: string) => void) {
       return
     }
     if (value.toLowerCase() === folderLabel().toLowerCase()) {
-      error.value = "«Без папки» уже есть в списке."
+      error.value = "«Входящие» — системная папка."
       return
     }
-    apply(names.find(folder => folder.toLowerCase() === value.toLowerCase()) ?? value)
+    const existing = names.find(folder => folder.toLowerCase() === value.toLowerCase())
+    if (existing && !select) {
+      error.value = "Папка с таким названием уже есть."
+      return
+    }
+    apply(existing ?? value)
   }
   name.onSubmit(useName).onChange(() => { error.value = "" })
   Router.push(page([
-    heading("Куда сохранить"),
-    demoRow(folderLabel(), () => apply()).named("choose-no-folder"),
-    ...names.map((folder, i) => demoRow(folder, () => apply(folder)).named("choose-folder-" + i)),
+    heading(select ? "Куда сохранить" : "Новая папка"),
+    ...(select ? [
+      demoRow(folderLabel(), () => apply()).named("choose-no-folder"),
+      ...names.map((folder, i) => demoRow(folder, () => apply(folder)).named("choose-folder-" + i)),
+    ] : []),
     sectionTitle("Название новой папки"),
     name,
-    action("Использовать папку", useName).named("use-folder-name"),
+    action(select ? "Использовать папку" : "Создать папку", useName).named("use-folder-name"),
     UIColumn(() => error.value ? [UIText(error.value).style({ color: ink.danger, fontSize: 14 })] : []),
   ], () => Router.pop()))
 }
 
-export function showEntry(entry: Entry, justSaved = false) {
+export function showEntry(entry: Entry, justSaved = false, edit?: EditMeeting) {
   const savedLabel = UIText("✓  Сохранено в журнале").style({
     color: ink.accent, fontWeight: 600, fontSize: 14,
   })
-  const folder = signal(entry.folder)
+  const current = computed(() => journal.value.entries.find(item => item.id === entry.id) ?? entry)
   const back = () => justSaved ? Router.pop(0) : Router.pop()
   const screen = page([
     justSaved ? savedLabel : null,
-    heading(entry.title),
+    UIColumn(() => [heading(current.value.title)]),
     caption(entry.date),
-    entry.question ? questionNote("Открытый вопрос", entry.question) : null,
-    caption(entry.summary),
-    quote(entry.quotes[0], 1),
-    quote(entry.quotes[1], 2),
-    UIColumn(() => [demoRow("Папка: " + folderLabel(folder.value), () => chooseFolder(selected => {
-      if (selected === folder.value) return
-      saveMeeting({ ...entry, folder: selected })
-      folder.value = selected
+    UIColumn(() => {
+      const item = current.value
+      if (!item.question) return []
+      const note = item.note ? questionNote("Личное уточнение", item.note) : null
+      const agreement = item.agreement
+      return [
+        isOpenQuestion(item)
+          ? questionNote("Открытый вопрос", item.question)
+          : questionNote("Подтверждено обоими", agreement?.answer ?? ""),
+        note,
+        demoRow("Уточнения и подтверждения", () => Router.push(showDecisions(current.value)))
+          .named("edit-decisions"),
+      ]
+    }).style({ gap: 10 }),
+    UIColumn(() => {
+      const item = current.value
+      return [
+        caption(item.summary),
+        item.quotes[0] ? quote(item.quotes[0], 1, item.speakers?.[0]) : null,
+        item.quotes[1] ? quote(item.quotes[1], 2, item.speakers?.[1]) : null,
+      ]
+    }).style({ gap: 8 }),
+    edit ? demoRow("Редактировать реплики", () => edit(current.value)).named("edit-transcript") : null,
+    UIColumn(() => [demoRow("Папка: " + folderLabel(current.value.folder), () => chooseFolder(selected => {
+      if (selected !== current.value.folder) saveMeeting({ ...current.value, folder: selected })
     })).named("move-meeting")]),
     action(justSaved ? "К встречам" : "Назад к списку", back).named("back-to-meetings"),
   ], back)
@@ -111,39 +154,99 @@ export function showEntry(entry: Entry, justSaved = false) {
   }) : screen
 }
 
-function showFolder(folder: string) {
+function showDecisions(entry: Entry) {
+  const note = field("Личное уточнение", "Ваша заметка", true)
+  const shared = field("Общий ответ", "Что подтвердили участники?", true)
+  const error = signal("")
+  const confirmed = signal<[boolean, boolean]>(entry.agreement?.confirmed ?? [false, false])
+  note.input.value = entry.note ?? ""
+  shared.input.value = entry.agreement?.answer ?? ""
+  note.input.named("personal-note")
+  shared.input.named("shared-answer")
+  shared.input.onChange(() => { confirmed.value = [false, false] })
+  return page([
+    heading("Уточнения"),
+    caption(entry.question),
+    note.node,
+    shared.node,
+    caption("Каждый подтверждает общий ответ за себя. Любая правка снимает подтверждения."),
+    UIColumn(() => ([0, 1] as const).map(i => {
+      const name = entry.speakers?.[i] || (i === 0 ? "Первый участник" : "Второй участник")
+      return demoRow(name + (confirmed.value[i] ? " · подтверждено" : " · подтвердить"), () => {
+        if (!shared.input.value.trim()) {
+          error.value = "Сначала запишите общий ответ."
+          return
+        }
+        const approvals: [boolean, boolean] = [...confirmed.value]
+        approvals[i] = !approvals[i]
+        confirmed.value = approvals
+        error.value = ""
+      }).named("confirm-speaker-" + i)
+    })),
+    action("Сохранить уточнения", () => {
+      const answer = shared.input.value.trim()
+      try {
+        saveMeeting({ ...entry, note: note.input.value.trim(),
+          agreement: answer ? { answer, confirmed: confirmed.value } : undefined })
+        note.input.blur()
+        shared.input.blur()
+        Router.pop()
+      } catch (cause) {
+        error.value = cause instanceof Error ? cause.message : "Не удалось сохранить уточнения."
+      }
+    }).named("save-decisions"),
+    UIColumn(() => error.value ? [caption(error.value)] : []),
+  ], () => Router.pop())
+}
+
+function showFolder(folder: string, edit: EditMeeting) {
   return page([
     heading(folderLabel(folder)),
     UIColumn(() => {
       const group = folders.value.get(folder) ?? []
-      return group.length ? group.map(entry => journalRow(
-        entry.title, entry.date, () => Router.push(showEntry(entry)),
-      ).named("folder-entry")) : [caption("В этой папке пока нет встреч.")]
+      return [
+        demoRow("Открытые вопросы: " + group.filter(isOpenQuestion).length,
+          () => Router.push(showOpenQuestions(edit, folder))).named("folder-questions"),
+        ...(group.length ? group.map(entry => journalRow(
+          entry.title, entry.date, () => Router.push(showEntry(entry, false, edit)),
+        ).named("folder-entry")) : [caption("В этой папке пока нет встреч.")]),
+      ]
     }).style({ gap: 8 }),
   ], () => Router.pop())
 }
 
-function showOpenQuestions() {
+function showOpenQuestions(edit: EditMeeting, folder?: string) {
   return page([
     heading("Открытые вопросы", 34),
-    UIColumn(() => openQuestions.value.length ? openQuestions.value.map(entry => journalRow(
-      entry.question, entry.title + " · " + folderLabel(entry.folder), () => Router.push(showEntry(entry)),
-    ).named("open-question-entry")) : [caption(readable
-      ? "Здесь появятся открытые вопросы из сохранённых встреч."
-      : "Не удалось открыть историю встреч.")]).style({ gap: 8 }),
+    folder !== undefined ? caption(folderLabel(folder)) : null,
+    UIColumn(() => {
+      const groups = [...folders.value].filter(([key]) => folder === undefined || key === folder)
+      const sections = groups.flatMap(([key, group]) => {
+        const questions = group.filter(isOpenQuestion)
+        return questions.length ? [UIColumn(
+          sectionTitle(folderLabel(key)),
+          ...questions.map(entry => journalRow(entry.question, entry.title,
+            () => Router.push(showEntry(entry, false, edit))).named("open-question-entry")),
+        ).style({ gap: 8 })] : []
+      })
+      return sections.length ? sections : [caption(readable
+        ? "Здесь пока нет открытых вопросов."
+        : "Не удалось открыть историю встреч.")]
+    }).style({ gap: 16 }),
   ], () => Router.pop())
 }
 
-export function journalSections() {
+export function journalSections(edit: EditMeeting) {
   return [
     UIColumn(() => [journalRow("Открытые вопросы", "Вопросов: " + openQuestions.value.length,
-      () => Router.push(showOpenQuestions()),
+      () => Router.push(showOpenQuestions(edit)),
     ).named("open-questions")]),
     sectionTitle("Папки с репликами"),
-    UIColumn(() => folders.value.size ? [...folders.value].map(([folder, group]) => journalRow(
-      folderLabel(folder), "Встреч: " + group.length, () => Router.push(showFolder(folder)),
-    ).named(folder ? "journal-folder" : "unfiled-folder")) : [caption(readable
-      ? "Папки появятся после сохранения первой встречи."
-      : "Не удалось открыть локальную историю.")]).style({ gap: 8 }),
+    demoRow("Новая папка", () => chooseFolder()).named("new-folder"),
+    UIColumn(() => readable ? [...folders.value].map(([folder, group]) => journalRow(
+      folderLabel(folder), "Встреч: " + group.length, () => Router.push(showFolder(folder, edit)),
+    ).named(folder ? "journal-folder" : "unfiled-folder")) : [caption(
+      "Не удалось открыть локальную историю.",
+    )]).style({ gap: 8 }),
   ]
 }

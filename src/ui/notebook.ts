@@ -96,12 +96,12 @@ export function field(label: string, placeholder = "", short = false) {
   return { input, node: UIColumn(sectionTitle(label), input).style({ gap: 6 }) }
 }
 
-export function quote(text: string, participant: 1 | 2) {
+export function quote(text: string, participant: 1 | 2, name?: string) {
   return UIColumn(
     UIRow(
       UIColumn().style({ width: 7, height: 7, borderRadius: 4,
         bgColor: participant === 1 ? ink.accent : ink.clay }),
-      caption(participant === 1 ? "Первый участник" : "Второй участник"),
+      caption(name || (participant === 1 ? "Первый участник" : "Второй участник")),
     ).style({ gap: 7, alignItems: "center" }),
     UIText("«" + text + "»").style({
       fontFamily: display, fontSize: 18, fontWeight: 400, lineHeight: "1.40em",
