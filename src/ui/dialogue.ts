@@ -139,20 +139,19 @@ export function timeline(
           const open = isOpenQuestion(question)
           return UIColumn(
             UIButton(UIColumn(
-              UIText(open ? "Уточнить" : "Решено").style({ fontSize: 12, color: ink.accent, fontWeight: 600 }),
+              UIText(open ? "Уточнить" : "Решено").style({ fontSize: 12, color: ink.clay, fontWeight: 600 }),
               UIText(question.text).style({ fontSize: 16, lineHeight: "1.30em" }),
               UIText(question.turnIds.length > 1 ? "К репликам ↑" : "К реплике ↑")
-                .style({ fontSize: 13, color: ink.accent }),
+                .style({ fontSize: 13, color: ink.clay }),
             ).style({ gap: 4, flexGrow: 1, flexBasis: 0 })).style({
               justifyContent: "flex-start", minHeight: 52, $pressed: { opacity: 0.64 },
             }).onClick(() => jump(question)).named("jump-to-question"),
             !open ? UIText(question.agreement?.answer ?? "").style({
-              fontSize: 14, color: ink.accent, lineClamp: 2,
+              fontSize: 14, color: ink.clay, lineClamp: 2,
             }) : null,
             options.editQuestion ? smallButton(open ? "Ответить" : "Ответ", () => options.editQuestion?.(question))
               .style({ alignSelf: "flex-start" }).named("edit-decisions") : null,
-          ).style({ mx: 16, my: 5, p: 11, gap: 3, borderRadius: 13, bgColor: ink.question,
-            border: "1px solid " + ink.border })
+          ).style({ mx: 16, my: 5, p: 11, gap: 3, borderRadius: 13, bgColor: ink.peach })
         }
         const { message, name } = row
         const select = options.selection
@@ -163,7 +162,7 @@ export function timeline(
         ).style({ gap: 3, flexShrink: 1 })
         const padding = { px: 11, py: 8, minHeight: 48, borderRadius: 13, maxWidth: "87%" } as const
         const color = () => select?.has(message.id) ? ink.selection
-          : linked.has(message.id) ? ink.question : message.speaker === 1 ? ink.raised : ink.surface
+          : linked.has(message.id) ? ink.peach : message.speaker === 1 ? ink.lavender : ink.surface
         const content = options.editMessage || select
           ? UIButton(bubble).style({
             ...padding, bgColor: color, justifyContent: "flex-start",
