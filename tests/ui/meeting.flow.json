@@ -29,9 +29,10 @@
     { "tap": "filter-solved", "expect": { "text": "Решённых вопросов нет." } },
     { "tap": "filter-open" },
     { "tap": "answer-open-question", "expect": { "text": "Решить" } },
-    { "type": "shared-answer", "text": "В пятницу будет черновик" },
+    { "type": "shared-answer", "text": "В пятницу будет черновик. После проверки внесём правки и отправим финальную версию в понедельник." },
     { "tap": "save-decisions", "expect": { "text": "Кому отправляем ссылку?" } },
     { "tap": "filter-solved", "expect": { "text": "В пятницу будет черновик" } },
+    { "expect": { "text": "финальную версию в понедельник." } },
     { "expect": { "text": "Править ответ" } },
     { "tap": "answer-solved-question", "expect": { "text": "Снова уточнить" } },
     { "tap": "reopen-question", "expect": { "text": "Решённых вопросов нет." } },
@@ -48,6 +49,7 @@
     { "tap": "screen-back", "expect": { "text": "Финал или первая версия" } },
     { "tap": "screen-back", "expect": { "text": "Какая новая дата?" } },
     { "tap": "filter-solved", "expect": { "text": "Что именно сдаём в пятницу?" } },
+    { "expect": { "text": "финальную версию в понедельник." } },
     { "tap": "solved-question-entry", "expect": { "text": "Финал в пятницу?" } },
     { "tap": "screen-back", "expect": { "text": "Что именно сдаём в пятницу?" } }
   ]

@@ -2,7 +2,7 @@ import { loadHistory, persistHistory } from "../meeting/history"
 import type { Entry, Journal } from "../meeting/history"
 import { isOpenQuestion } from "../meeting/dialogue"
 import type { Question } from "../meeting/dialogue"
-import { meetingTabs, messageSelection, openAnswer, questionFilter, smallButton, timeline } from "./dialogue"
+import { meetingTabs, messageSelection, openAnswer, questionCard, questionFilter, smallButton, timeline } from "./dialogue"
 import { action, caption, demoRow, frame, heading, ink, page, sectionTitle } from "./notebook"
 
 const journal = signal<Journal>({ entries: [], folders: [] })
@@ -54,14 +54,22 @@ export function saveMeeting(entry: Entry) {
   update({ entries, folders })
 }
 
-function journalRow(title: string, detail: string, click: () => void, source = false) {
+function journalRow(title: string, detail: string, click: () => void) {
   return UIButton(
     UIColumn(sectionTitle(title), caption(detail)).style({ gap: 4, flexGrow: 1, flexBasis: 0 }),
-    UIText(source ? "К реплике ›" : "›").style({ color: ink.accent, fontSize: source ? 13 : 23 }),
+    UIText("›").style({ color: ink.accent, fontSize: 23 }),
   ).style({
     minHeight: 58, p: 13, gap: 10, bgColor: ink.surface, borderRadius: 13,
     border: "1px solid " + ink.border, $pressed: { opacity: 0.72, duration: 110 },
   }).onClick(click)
+}
+
+function editAnswer(entryId: string, question: Question) {
+  openAnswer(question, answer => {
+    const current = journal.value.entries.find(item => item.id === entryId)
+    if (!current) throw new Error("Meeting not found")
+    saveMeeting({ ...current, questions: current.questions.map(item => item.id === answer.id ? answer : item) })
+  })
 }
 
 function deleteButton(text: string, click: () => void, fontSize = 14) {
@@ -95,7 +103,7 @@ function confirmDeletion(title: string, detail: string, remove: () => void, with
 export function chooseFolders(select?: (folders: string[]) => void, initial: string[] = []) {
   const name = UIInput().style({
     height: 48, px: 12, fontSize: 16, placeholder: "Например, Проект «Маяк»", enterKey: "done",
-    bgColor: ink.surface, border: "1px solid " + ink.border, borderRadius: 12, maxLength: 60,
+    bgColor: ink.surface, border: "1px solid " + ink.fieldBorder, borderRadius: 12, maxLength: 60,
     $focused: { borderColor: ink.accent },
   }).named("folder-name")
   const error = signal("")
@@ -172,10 +180,7 @@ function showEntry(entry: Entry, edit: EditMeeting, startAt?: Question) {
     while (item.questions.some(question => question.id === "linked-" + sequence)) sequence++
     saveMeeting({ ...item, questions: [...item.questions, { id: "linked-" + sequence, text, turnIds }] })
   }, undefined, fontSize)
-  const answer = (question: Question) => openAnswer(question, updated => {
-    const item = current.value
-    saveMeeting({ ...item, questions: item.questions.map(q => q.id === updated.id ? updated : q) })
-  })
+  const answer = (question: Question) => editAnswer(entry.id, question)
   const chat = timeline(() => current.value, { startAt, selection, editQuestion: answer })
   const tabs = meetingTabs(() => current.value.questions, chat.jump, answer)
   const back = () => {
@@ -263,11 +268,15 @@ function showOpenQuestions(edit: EditMeeting, folder?: string) {
       const questions = group.flatMap(entry => entry.questions.filter(question => isOpenQuestion(question) === open)
         .map(question => ({ entry, question })))
       return questions.length ? [UIColumn(
-        sectionTitle(folderLabel(key)),
-        ...questions.map(({ entry, question }) => journalRow(question.text, entry.title,
-          () => Router.push(showEntry(entry, edit, question)), true)
-          .named(open ? "open-question-entry" : "solved-question-entry")),
-      ).style({ gap: 8 })] : []
+        folder === undefined ? sectionTitle(folderLabel(key)) : null,
+        ...questions.map(({ entry, question }) => questionCard(
+          question, () => Router.push(showEntry(entry, edit, question)), () => editAnswer(entry.id, question), {
+            context: entry.title,
+            sourceName: open ? "open-question-entry" : "solved-question-entry",
+            editName: open ? "answer-open-question" : "answer-solved-question",
+          },
+        )),
+      ).style({ gap: 12 })] : []
     })
     return sections.length ? sections : [caption(readable
       ? (open ? "Открытых вопросов нет." : "Решённых вопросов нет.")

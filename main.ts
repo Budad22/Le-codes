@@ -62,7 +62,7 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
 
   const input = UIInput().style({
     height: 44, px: 12, flexBasis: 0, flexGrow: 1, enterKey: "send",
-    borderRadius: 12, border: "1px solid " + ink.border, bgColor: ink.surface,
+    borderRadius: 12, border: "1px solid " + ink.fieldBorder, bgColor: ink.surface,
     placeholder: "Реплика", placeholderColor: ink.textMuted, fontSize: 16,
     $focused: { borderColor: ink.accent },
   }).onFocus(() => chat.revealComposer()).onBlur(() => chat.cancelReveal()).onSubmit(value => {

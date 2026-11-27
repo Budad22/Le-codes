@@ -1,6 +1,6 @@
 import { isOpenQuestion, questionAnswer } from "../meeting/dialogue"
 import type { Message, Question, Speaker } from "../meeting/dialogue"
-import { action, caption, field, heading, ink, page, sectionTitle } from "./notebook"
+import { action, answerText, caption, field, heading, ink, page, readingText } from "./notebook"
 
 export const speakerName = (speaker: Speaker | null, names?: [string, string]) =>
   speaker === null ? "Без автора" : names?.[speaker] || (speaker === 0 ? "Участник 1" : "Участник 2")
@@ -10,7 +10,7 @@ export function smallButton(label: string | (() => string), click: () => void, a
   return UIButton(UIText(label).style({ fontSize, fontWeight: 600,
     color: active ? () => active() ? ink.accent : ink.text : ink.text }))
     .style({
-      minHeight: 44, px: 10, py: 4, borderRadius: 10,
+      minHeight: 44, minWidth: 44, px: 10, py: 4, borderRadius: 10,
       bgColor: active ? () => active() ? ink.selection : ink.surface : ink.surface,
       $pressed: { opacity: 0.65, duration: 110 },
     }).onClick(click)
@@ -18,7 +18,38 @@ export function smallButton(label: string | (() => string), click: () => void, a
 
 function answerButton(open: boolean, click: () => void) {
   return action(open ? "Ответить" : "Править ответ", click).style({
-    minHeight: 44, borderRadius: 10, px: 12, alignSelf: "flex-start",
+    minHeight: 48, borderRadius: 12, px: 14, alignSelf: "flex-start",
+  })
+}
+
+export function questionCard(
+  question: Question, source: () => void, edit: (() => void) | undefined,
+  options: { sourceName: string; editName: string; context?: string; inline?: boolean },
+) {
+  const open = isOpenQuestion(question)
+  const answer = questionAnswer(question)
+  return UIColumn(
+    options.context || options.inline ? UIText(options.context ?? (open ? "Уточнить" : "Решено")).style({
+      fontSize: 13, lineHeight: "1.35em", fontWeight: 600, color: open ? ink.clay : ink.accent,
+    }) : null,
+    UIButton(
+      UIText(question.text).style({
+        fontSize: 19, lineHeight: "1.35em", fontWeight: 600, flexGrow: 1, flexBasis: 0, minWidth: 0,
+      }),
+      UIText("↑").style({ fontSize: 17, color: ink.accent }),
+    ).style({ minHeight: 44, py: 3, gap: 8, alignItems: "center",
+      justifyContent: "flex-start", $pressed: { opacity: 0.72 } }).onClick(source).named(options.sourceName),
+    answer ? UIColumn(
+      UIText(open ? "Последний ответ" : "Ответ").style({
+        fontSize: 13, fontWeight: 600, color: ink.accent,
+      }),
+      answerText(answer).named("question-answer"),
+    ).style({ gap: 3, px: 10, py: 9, borderRadius: 10, bgColor: ink.lavender }) : null,
+    edit ? answerButton(open, edit).style({ mt: 4 }).named(options.editName) : null,
+  ).style({
+    p: 14, gap: 5, borderRadius: 16,
+    bgColor: options.inline && open ? ink.peach : ink.surface,
+    border: "1px solid " + ink.border,
   })
 }
 
@@ -26,7 +57,7 @@ export function openAnswer(question: Question, save: (question: Question) => voi
   const open = isOpenQuestion(question)
   const answer = field("Ответ", "О чём договорились?", true)
   const error = signal("")
-  answer.input.style({ autofocus: true })
+  answer.input.style({ autofocus: true, minHeight: 92, maxHeight: 220, fontSize: 19, lineHeight: "1.5em" })
   answer.input.value = questionAnswer(question)
   answer.input.named("shared-answer")
   function apply(resolved: boolean) {
@@ -38,8 +69,8 @@ export function openAnswer(question: Question, save: (question: Question) => voi
     Router.pop()
   }
   Router.push(page([
-    heading("Вопрос"),
-    sectionTitle(question.text),
+    heading(open ? "Ответить" : "Править ответ", 31),
+    readingText(question.text, 19),
     answer.node,
     question.note ? caption(question.note) : null,
     action(open ? "Решить" : "Сохранить", () => apply(true)).named("save-decisions"),
@@ -74,17 +105,13 @@ export function meetingTabs(read: () => Question[], jump: (question: Question) =
   const list = UIColumn(() => {
     const open = filter.isOpen()
     const items = read().filter(question => isOpenQuestion(question) === open)
-    return items.length ? items.map(question => UIColumn(
-      UIButton(
-        UIText(question.text).style({ fontSize: 16, flexGrow: 1, flexBasis: 0 }),
-        UIText("↑").style({ fontSize: 16, color: ink.clay }),
-      ).style({ minHeight: 44, gap: 8, justifyContent: "flex-start", $pressed: { opacity: 0.65 } })
-        .onClick(() => showSource(question)).named(open ? "open-question-source" : "solved-question-source"),
-      !open && questionAnswer(question) ? caption(questionAnswer(question)) : null,
-      answerButton(open, () => answer(question)).named(open ? "answer-open-question" : "answer-solved-question"),
-    ).style({ px: 12, py: 6, gap: 4, bgColor: ink.surface, borderRadius: 12,
-      border: "1px solid " + ink.border })) : [caption(open ? "Открытых вопросов нет." : "Решённых вопросов нет.")]
-  }).style({ gap: 8, px: 16, pt: 10, pb: "comfort-bottom" })
+    return items.length ? items.map(question => questionCard(
+      question, () => showSource(question), () => answer(question), {
+        sourceName: open ? "open-question-source" : "solved-question-source",
+        editName: open ? "answer-open-question" : "answer-solved-question",
+      },
+    )) : [caption(open ? "Открытых вопросов нет." : "Решённых вопросов нет.")]
+  }).style({ gap: 12, px: 16, pt: 12, pb: "comfort-bottom" })
   return {
     visible: () => visible.value,
     close: () => { visible.value = false },
@@ -244,33 +271,24 @@ export function timeline(
         const first = rows.findIndex(row => row.key === "m:" + anchor)
         return first > 0 ? rows.slice(first) : rows
       },
-      estimatedHeight: row => "message" in row ? 58 + Math.ceil(row.message.text.length / 32) * 20 : 102,
+      estimatedHeight: row => "message" in row
+        ? 52 + Math.ceil(row.message.text.length / 30) * 23
+        : 119 + (Math.ceil(row.question.text.length / 28)
+          + Math.ceil(questionAnswer(row.question).length / 26)) * 27,
       render: row => {
         if ("question" in row) {
           const question = row.question
-          const open = isOpenQuestion(question)
-          return track(row, UIColumn(
-            UIButton(UIColumn(
-              UIText(open ? "Уточнить" : "Решено").style({ fontSize: 12, color: ink.clay, fontWeight: 600 }),
-              UIText(question.text).style({ fontSize: 16, lineHeight: "1.30em" }),
-              UIText(question.turnIds.length > 1 ? "К репликам ↑" : "К реплике ↑")
-                .style({ fontSize: 13, color: ink.clay }),
-            ).style({ gap: 4, flexGrow: 1, flexBasis: 0 })).style({
-              justifyContent: "flex-start", minHeight: 52, $pressed: { opacity: 0.64 },
-            }).onClick(() => jump(question)).named("jump-to-question"),
-            !open ? UIText(questionAnswer(question)).style({
-              fontSize: 14, color: ink.clay, lineClamp: 2,
-            }) : null,
-            options.editQuestion ? answerButton(open, () => options.editQuestion?.(question))
-              .named("edit-decisions") : null,
-          ).style({ mx: 16, my: 5, p: 11, gap: 3, borderRadius: 13, bgColor: ink.peach }))
+          return track(row, questionCard(question, () => jump(question),
+            options.editQuestion ? () => options.editQuestion?.(question) : undefined, {
+              inline: true, sourceName: "jump-to-question", editName: "edit-decisions",
+            }).style({ mx: 16, my: 6 }))
         }
         const { message, name } = row
         const select = options.selection
         const bubble = UIColumn(
           UIText(() => select?.isActive() ? (select.has(message.id) ? "✓  " : "○  ") + name : name)
-            .style({ color: () => select?.has(message.id) ? ink.accent : ink.textMuted, fontSize: 12 }),
-          UIText(message.text).style({ fontSize: 16, lineHeight: "1.42em" }),
+            .style({ color: () => select?.has(message.id) ? ink.accent : ink.textMuted, fontSize: 13 }),
+          readingText(message.text),
         ).style({ gap: 3, flexShrink: 1 })
         const padding = { px: 11, py: 8, minHeight: 48, borderRadius: 13, maxWidth: "87%" } as const
         const color = () => select?.has(message.id) ? ink.selection

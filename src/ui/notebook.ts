@@ -9,6 +9,7 @@ export const ink = theme({
   accent: "#422B4A",
   onAccent: "#FFF8F4",
   border: "#E5DCE5",
+  fieldBorder: "#95849C",
   lavender: "#EDE4F2",
   selection: "#E4D6EC",
   peach: "#F9E2D3",
@@ -35,13 +36,22 @@ export function caption(text: string) {
   return UIText(text).style({ color: ink.textMuted, fontSize: 14, lineHeight: "1.43em" })
 }
 
+export function readingText(text: string, fontSize = 17) {
+  return UIText(text).style({ fontSize, color: ink.text, fontWeight: 400, lineHeight: "1.5em" })
+}
+
+export function answerText(text: string) {
+  return readingText(text, 19).style({ fontFamily: display, lineHeight: "1.42em" })
+}
+
 export function sectionTitle(text: string) {
   return UIText(text).style({ fontSize: 16, fontWeight: 600 })
 }
 
 export function action(label: string, click: () => void) {
   return UIButton(
-    UIText(label).style({ color: ink.onAccent, fontSize: 16, fontWeight: 600 }),
+    UIText(label).style({ color: ink.onAccent, fontSize: 16, fontWeight: 600, flexShrink: 1,
+      lineHeight: "1.25em" }),
   ).style({
     minHeight: 52, px: 16, py: 10, borderRadius: 15, bgColor: ink.accent,
     $pressed: { opacity: 0.78, duration: 110 },
@@ -69,7 +79,9 @@ export function frame(content: UINodeChild, back?: () => void, backLabel = "На
     px: "comfort-x", pt: "comfort-top", pb: 11, minHeight: 58, gap: 10, alignItems: "center",
     borderBottom: "1px solid " + ink.border,
   })
-  const screen = UIScreen(header, content).style({ bgColor: ink.bg })
+  const screen = UIScreen(UIColumn(header, content).style({
+    width: "100%", maxWidth: 680, flexGrow: 1, flexShrink: 1,
+  })).style({ bgColor: ink.bg, alignItems: "center" })
   return back ? screen.onBackPressed(back) : screen
 }
 
@@ -94,7 +106,7 @@ export function homeIntro() {
 export function field(label: string, placeholder = "", short = false) {
   const input = UITextArea().style({
     minHeight: short ? 52 : 72, maxHeight: 160, p: 12, fontSize: 16,
-    bgColor: ink.surface, border: "1px solid " + ink.border, borderRadius: 12,
+    bgColor: ink.surface, border: "1px solid " + ink.fieldBorder, borderRadius: 12,
     placeholder, placeholderColor: ink.textMuted, maxLength: 1200,
     $focused: { borderColor: ink.accent },
   })
