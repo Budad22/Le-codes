@@ -94,7 +94,7 @@ export function audioInput(
         return
       }
       state.value = "recording"
-      status.value = "Идёт запись. Нажмите «Завершить запись», когда разговор закончится."
+      status.value = "Идёт запись."
     } catch (cause) {
       if (operation !== version) return
       recorder = undefined
@@ -186,14 +186,13 @@ export function audioInput(
     }
   }
 
-  async function dictate(input?: UITextArea) {
+  async function dictate() {
     if (!dictation || state.value !== "idle") return
     const current = new SpeechRecognizer()
     const operation = ++version
     const recognized: Turn[] = []
     let partial = ""
     speech = current
-    input?.blur()
     stopPlayback()
     state.value = "starting"
     status.value = "Запрашиваем доступ для диктовки…"
@@ -206,8 +205,10 @@ export function audioInput(
         return
       }
       partial = ""
-      recognized.push({ id: "spoken-" + recognized.length, text })
-      if (!input) status.value = "Распознано фрагментов: " + recognized.length
+      const turn = { id: "spoken-" + recognized.length, text }
+      recognized.push(turn)
+      fill([turn])
+      status.value = "Слушаем…"
     })
     current.addEventListener("error", code => {
       if (operation === version) status.value = message(code)
@@ -216,28 +217,24 @@ export function audioInput(
       if (operation !== version) return
       speech = undefined
       state.value = "idle"
-      if (partial && partial !== recognized[recognized.length - 1]?.text) {
-        recognized.push({ id: "spoken-" + recognized.length, text: partial })
-      }
-      if (recognized.length && input) {
-        input.value = [input.value.trim(), ...recognized.map(turn => turn.text)].filter(Boolean).join("\n")
-        status.value = "Реплика добавлена выбранному участнику. Проверьте текст."
-      } else if (recognized.length) {
-        fill(recognized)
-        status.value = "Назначьте участников в разделе «Фрагменты без автора»."
-      } else if (status.value === "Слушаем реплику…" || status.value === "Слушаем разговор…"
-        || status.value === "Завершаем диктовку…") {
+      const last = partial && partial !== recognized[recognized.length - 1]?.text
+        ? { id: "spoken-" + recognized.length, text: partial } : undefined
+      if (last) recognized.push(last)
+      if (recognized.length) {
+        if (last) fill([last])
+        status.value = ""
+      } else if (status.value === "Слушаем…" || status.value === "Завершаем…") {
         status.value = message("noSpeech")
       }
     })
     try {
       await current.start({
-        language: "ru-RU", onDevice: true, interimResults: true, continuous: input === undefined,
+        language: "ru-RU", onDevice: true, interimResults: true, continuous: true,
       })
       if (operation !== version) current.abort()
       else if (speech === current) {
         state.value = "dictating"
-        status.value = input ? "Слушаем реплику…" : "Слушаем разговор…"
+        status.value = "Слушаем…"
       }
     } catch (cause) {
       if (operation !== version) return
@@ -249,17 +246,17 @@ export function audioInput(
 
   function finishDictation() {
     state.value = "finishing"
-    status.value = "Завершаем диктовку…"
+    status.value = "Завершаем…"
     speech?.stop()
   }
 
   const createView = () => UIColumn(
-    sectionTitle("Диктофон и файлы"),
+    sectionTitle("Диктофон"),
     UIColumn(() => {
       const file = audio.value
       switch (state.value) {
         case "recording": return [
-          demoRow("Завершить запись", () => { void finish() }).named("finish-recording"),
+          demoRow("Стоп", () => { void finish() }).named("finish-recording"),
           demoRow("Отменить запись", cancel),
         ]
         case "dictating": return [
@@ -271,15 +268,14 @@ export function audioInput(
         case "finishing": return [demoRow("Отмена", cancel)]
         case "idle": return [
           canRecord ? demoRow("Записать разговор", () => { void start() }).named("start-recording") : null,
-          dictation ? demoRow("Распознать разговор вживую", () => { void dictate() }) : null,
-          demoRow("Импортировать аудиофайл", () => { void pickFile() }).named("import-audio"),
+          demoRow("Выбрать аудиофайл", () => { void pickFile() }).named("import-audio"),
           file ? caption(file.name) : null,
           file ? demoRow(playing.value ? "Остановить" : "Прослушать", () => play(file)) : null,
           file && transcribe && !transcribed.value
             ? demoRow("Повторить расшифровку", () => { void analyzeAudio() }) : null,
           file && transcribed.value ? caption("Текст добавлен к репликам.") : null,
-          file && !transcribe ? caption("Расшифровка файлов пока недоступна. Можно прослушать и внести реплики вручную.") : null,
-          file ? demoRow("Оставить только текст", close).named("discard-draft-audio") : null,
+          file && !transcribe ? caption("Расшифровка файла недоступна.") : null,
+          file ? demoRow("Открепить аудиофайл", close).named("discard-draft-audio") : null,
         ]
       }
     }),
@@ -288,12 +284,12 @@ export function audioInput(
 
   return {
     createView, close, suspend: cancel, active: () => state.value !== "idle",
-    dictationControls: dictation ? UIColumn(() => [
-      state.value === "dictating" ? demoRow("Завершить диктовку", finishDictation) : null,
-      state.value !== "idle" ? demoRow("Отменить диктовку", cancel) : null,
-      status.value ? caption(status.value) : null,
-    ]) : null,
-    dictate: (input: UITextArea) => dictation
-      ? demoRow("Продиктовать реплику", () => { void dictate(input) }) : null,
+    canDictate: dictation,
+    listening: () => state.value === "dictating",
+    toggleLive: () => {
+      if (state.value === "dictating") finishDictation()
+      else if (state.value === "idle") void dictate()
+    },
+    liveStatus: () => status.value,
   }
 }

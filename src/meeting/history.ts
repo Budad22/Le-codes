@@ -1,57 +1,94 @@
+import type { Message, Question } from "./dialogue"
+
 export type Entry = {
   id: string
   date: string
   title: string
-  quotes: [string, string]
+  messages: Message[]
+  questions: Question[]
   summary: string
-  question: string
   folder?: string
   revision?: number
   speakers?: [string, string]
-  note?: string
-  agreement?: { answer: string; confirmed: [boolean, boolean] }
 }
 
 export type Journal = { entries: Entry[]; folders: string[] }
 
 const key = "meeting.history.v1"
 
-function isPair<T>(value: unknown, item: (value: unknown) => value is T): value is [T, T] {
+function record(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null
+}
+
+const text = (value: unknown): value is string => typeof value === "string"
+
+function pair<T>(value: unknown, item: (value: unknown) => value is T): value is [T, T] {
   return Array.isArray(value) && value.length === 2 && value.every(item)
 }
 
-const isString = (value: unknown): value is string => typeof value === "string"
-const isBoolean = (value: unknown): value is boolean => typeof value === "boolean"
-
-function isAgreement(value: unknown): value is NonNullable<Entry["agreement"]> {
-  if (typeof value !== "object" || value === null) return false
-  const agreement = value as Record<string, unknown>
-  return isString(agreement.answer) && isPair(agreement.confirmed, isBoolean)
+function agreement(value: unknown): value is NonNullable<Question["agreement"]> {
+  return record(value) && text(value.answer)
+    && pair(value.confirmed, (item): item is boolean => typeof item === "boolean")
 }
 
-function isEntry(value: unknown): value is Entry {
-  if (typeof value !== "object" || value === null) return false
-  const entry = value as Record<string, unknown>
-  return typeof entry.id === "string" && typeof entry.date === "string"
-    && typeof entry.title === "string" && typeof entry.summary === "string"
-    && typeof entry.question === "string"
-    && (entry.folder === undefined || typeof entry.folder === "string")
-    && (entry.revision === undefined || (Number.isSafeInteger(entry.revision) && Number(entry.revision) > 0))
-    && isPair(entry.quotes, isString)
-    && (entry.speakers === undefined || isPair(entry.speakers, isString))
-    && (entry.note === undefined || isString(entry.note))
-    && (entry.agreement === undefined || isAgreement(entry.agreement))
+function timestamp(value: unknown) {
+  return value === undefined || (typeof value === "number" && Number.isFinite(value) && value >= 0)
+}
+
+function message(value: unknown): value is Message {
+  return record(value) && text(value.id) && text(value.text)
+    && (value.speaker === null || value.speaker === 0 || value.speaker === 1)
+    && timestamp(value.startMs) && timestamp(value.endMs)
+}
+
+function question(value: unknown): value is Question {
+  return record(value) && text(value.id) && text(value.text)
+    && Array.isArray(value.turnIds) && value.turnIds.length > 0 && value.turnIds.every(text)
+    && (value.note === undefined || text(value.note))
+    && (value.agreement === undefined || agreement(value.agreement))
+    && (value.suggested === undefined || typeof value.suggested === "boolean")
+}
+
+function readEntry(value: unknown): Entry {
+  if (!record(value) || !text(value.id) || !text(value.date) || !text(value.title)
+    || !text(value.summary) || !(value.folder === undefined || text(value.folder))
+    || !(value.speakers === undefined || pair(value.speakers, text))
+    || !(value.revision === undefined || (typeof value.revision === "number"
+      && Number.isSafeInteger(value.revision) && value.revision > 0))) {
+    throw new Error("Invalid meeting")
+  }
+  const { id, date, title, summary, folder, speakers, revision } = value
+  const base = { id, date, title, summary, folder, speakers, revision }
+  if (value.messages === undefined && value.questions === undefined) {
+    if (!pair(value.quotes, text) || !text(value.question) || !(value.note === undefined || text(value.note))
+      || !(value.agreement === undefined || agreement(value.agreement))) throw new Error("Invalid old meeting")
+    const quotes = value.quotes
+    const messages = ([0, 1] as const).filter(i => quotes[i].trim()).map(speaker => ({
+      id: "old-" + speaker, speaker, text: quotes[speaker],
+    }))
+    const questions = value.question.trim() && messages.length ? [{
+      id: "old-question", text: value.question, turnIds: messages.map(item => item.id),
+      note: value.note, agreement: value.agreement,
+    }] : []
+    return { ...base, messages, questions }
+  }
+  if (!Array.isArray(value.messages) || !value.messages.every(message)
+    || !Array.isArray(value.questions) || !value.questions.every(question)) throw new Error("Invalid dialogue")
+  const ids = new Set(value.messages.map(item => item.id))
+  if (ids.size !== value.messages.length || new Set(value.questions.map(item => item.id)).size !== value.questions.length
+    || value.questions.some(item => item.turnIds.some(anchor => !ids.has(anchor)))) throw new Error("Invalid message links")
+  return { ...base, messages: value.messages, questions: value.questions }
 }
 
 export function loadHistory(): Journal {
   const raw = localStorage.getItem(key)
   if (raw === null) return { entries: [], folders: [] }
   const saved = JSON.parse(raw)
-  if (saved?.schemaVersion !== 1 || !Array.isArray(saved.entries) || !saved.entries.every(isEntry)
-    || (saved.folders !== undefined && (!Array.isArray(saved.folders) || !saved.folders.every(isString)))) {
-    throw new Error("Unsupported meeting history")
+  if (saved?.schemaVersion !== 1 || !Array.isArray(saved.entries)
+    || (saved.folders !== undefined && (!Array.isArray(saved.folders) || !saved.folders.every(text)))) {
+    throw new Error("Invalid history")
   }
-  const entries: Entry[] = saved.entries
+  const entries = (saved.entries as unknown[]).map(readEntry)
   const folders = new Set<string>(saved.folders ?? [])
   for (const entry of entries) if (entry.folder) folders.add(entry.folder)
   folders.delete("")
@@ -61,6 +98,3 @@ export function loadHistory(): Journal {
 export function persistHistory(journal: Journal): void {
   localStorage.setItem(key, JSON.stringify({ schemaVersion: 1, ...journal }))
 }
-
-export const isOpenQuestion = (entry: Entry) =>
-  Boolean(entry.question.trim()) && !entry.agreement?.confirmed.every(Boolean)

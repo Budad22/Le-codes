@@ -57,7 +57,7 @@ export function demoRow(label: string, click: () => void) {
   }).onClick(click)
 }
 
-export function page(children: UINodeChild[], back?: () => void) {
+export function frame(content: UINodeChild, back?: () => void) {
   const header = UIRow(
     logomark(37),
     UIText("Протокол").style({ fontWeight: 600, fontSize: 18, flexGrow: 1 }),
@@ -68,10 +68,14 @@ export function page(children: UINodeChild[], back?: () => void) {
     px: "comfort-x", pt: "comfort-top", pb: 11, minHeight: 58, gap: 10, alignItems: "center",
     borderBottom: "1px solid " + ink.border,
   })
-  const screen = UIScreen(header, UIScrollable(
-    UIColumn(children).style({ gap: 16, px: "comfort-x", pt: 24, pb: "comfort-bottom" }),
-  ).style({ flexGrow: 1 })).style({ bgColor: ink.bg })
+  const screen = UIScreen(header, content).style({ bgColor: ink.bg })
   return back ? screen.onBackPressed(back) : screen
+}
+
+export function page(children: UINodeChild[], back?: () => void) {
+  return frame(UIScrollable(
+    UIColumn(children).style({ gap: 16, px: "comfort-x", pt: 24, pb: "comfort-bottom" }),
+  ).style({ flexGrow: 1 }), back)
 }
 
 export function homeIntro() {
@@ -80,7 +84,7 @@ export function homeIntro() {
       heading("После\nвстречи", 34).style({ flexGrow: 1, flexBasis: 0 }),
       UIImage(asset("../../assets/brand/conversation.png")).style({ width: 83, height: 83 }),
     ).style({ alignItems: "center", gap: 6 }),
-    UIText("Сохраните важные реплики и вопросы, к которым нужно вернуться.").style({
+    UIText("Диалоги и открытые вопросы.").style({
       fontSize: 16, color: ink.textMuted, lineHeight: "1.45em", maxWidth: 310,
     }),
   ).style({ gap: 11, px: 19, py: 20, borderRadius: 22, bgColor: ink.lavender })
@@ -94,27 +98,4 @@ export function field(label: string, placeholder = "", short = false) {
     $focused: { borderColor: ink.accent },
   })
   return { input, node: UIColumn(sectionTitle(label), input).style({ gap: 6 }) }
-}
-
-export function quote(text: string, participant: 1 | 2, name?: string) {
-  return UIColumn(
-    UIRow(
-      UIColumn().style({ width: 7, height: 7, borderRadius: 4,
-        bgColor: participant === 1 ? ink.accent : ink.clay }),
-      caption(name || (participant === 1 ? "Первый участник" : "Второй участник")),
-    ).style({ gap: 7, alignItems: "center" }),
-    UIText("«" + text + "»").style({
-      fontFamily: display, fontSize: 18, fontWeight: 400, lineHeight: "1.40em",
-    }),
-  ).style({
-    bgColor: ink.surface, px: 15, py: 12, gap: 5, borderRadius: 13,
-    border: "1px solid " + ink.border,
-  })
-}
-
-export function questionNote(label: string, text: string) {
-  return UIColumn(
-    UIText(label).style({ color: ink.clay, fontWeight: 600, fontSize: 14 }),
-    heading(text, 28),
-  ).style({ px: 17, py: 15, gap: 7, bgColor: ink.peach, borderRadius: 16 })
 }
