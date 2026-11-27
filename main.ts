@@ -258,6 +258,8 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
     Router.pop()
   }
 
+  const topAction = { flexGrow: 1, px: 4 } as const
+
   return frame(UIColumn(
     UIRow(
       UIColumn(
@@ -269,16 +271,17 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
     ).style({ px: 16, pt: 10, pb: 5, gap: 6, alignItems: "center" }),
     tabs.bar.style({ display: () => selection.isActive() ? "none" : "flex" }),
     UIRow(
-      smallButton("Аудио", openAudio).named("open-audio-input"),
-      audio.canDictate ? smallButton(() => audio.listening() ? "Стоп" : "Слушать", audio.toggleLive) : null,
-      smallButton("Разбор", () => { void review() }).named("open-review"),
-      selection.button,
+      smallButton("Аудио", openAudio).style(topAction).named("open-audio-input"),
+      audio.canDictate ? smallButton(() => audio.listening() ? "Стоп" : "Слушать", audio.toggleLive)
+        .style(topAction) : null,
+      smallButton("Разбор", () => { void review() }).style(topAction).named("open-review"),
+      selection.button.style(topAction),
       smallButton("Ещё", () => Router.push(page([
         heading("Встреча"),
         demoRow("Участники", editNames),
         demoRow("Папки", () => chooseFolders(value => { folders.value = value }, folders.value)),
-      ], () => Router.pop()))).named("meeting-options"),
-    ).style({ px: 12, gap: 4, flexWrap: "wrap",
+      ], () => Router.pop()))).style(topAction).named("meeting-options"),
+    ).style({ px: 16, gap: 4, flexWrap: "wrap",
       display: () => selection.isActive() || tabs.visible() ? "none" : "flex" }),
     selection.toolbar,
     UIColumn(() => messages.value.length ? [] : [

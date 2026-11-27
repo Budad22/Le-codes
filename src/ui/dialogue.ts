@@ -82,8 +82,10 @@ export function meetingTabs(read: () => Question[], jump: (question: Question) =
     visible: () => visible.value,
     close: () => { visible.value = false },
     bar: UIRow(
-      smallButton("Диалог", () => { visible.value = false }, () => !visible.value).named("dialogue-tab"),
-      smallButton("Вопросы", open, () => visible.value).named("questions-tab"),
+      smallButton("Диалог", () => { visible.value = false }, () => !visible.value)
+        .style({ flexGrow: 1, flexBasis: 0 }).named("dialogue-tab"),
+      smallButton("Вопросы", open, () => visible.value)
+        .style({ flexGrow: 1, flexBasis: 0 }).named("questions-tab"),
     ).style({ px: 16, pb: 5, gap: 6 }),
     body: UIColumn(
       filter.bar.style({ mx: 16 }),
