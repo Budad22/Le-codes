@@ -163,8 +163,7 @@ export function chooseFolders(select?: (folders: string[]) => void, initial: str
   ], () => Router.pop()))
 }
 
-export function showEntry(entry: Entry, justSaved = false, edit?: EditMeeting,
-  returnToFolder?: () => void, startAt?: Question) {
+function showEntry(entry: Entry, edit: EditMeeting, startAt?: Question) {
   const fontSize = 13
   const current = computed(() => journal.value.entries.find(item => item.id === entry.id) ?? entry)
   const selection = messageSelection(() => current.value.messages, (text, turnIds) => {
@@ -173,7 +172,6 @@ export function showEntry(entry: Entry, justSaved = false, edit?: EditMeeting,
     while (item.questions.some(question => question.id === "linked-" + sequence)) sequence++
     saveMeeting({ ...item, questions: [...item.questions, { id: "linked-" + sequence, text, turnIds }] })
   }, undefined, fontSize)
-  const exit = returnToFolder ?? (() => justSaved ? Router.pop(0) : Router.pop())
   const answer = (question: Question) => openAnswer(question, updated => {
     const item = current.value
     saveMeeting({ ...item, questions: item.questions.map(q => q.id === updated.id ? updated : q) })
@@ -183,7 +181,7 @@ export function showEntry(entry: Entry, justSaved = false, edit?: EditMeeting,
   const back = () => {
     if (selection.isActive()) selection.clear()
     else if (!startAt && tabs.visible()) tabs.close()
-    else exit()
+    else Router.pop()
   }
   const toolbarButton = { flexGrow: 1, px: 3 } as const
   return frame(UIColumn(
@@ -197,8 +195,8 @@ export function showEntry(entry: Entry, justSaved = false, edit?: EditMeeting,
     tabs.body,
     chat.node.style({ display: () => tabs.visible() ? "none" : "flex" }),
     UIRow(
-      edit ? smallButton("Править", () => edit(current.value), undefined, fontSize)
-        .style(toolbarButton).named("edit-transcript") : null,
+      smallButton("Править", () => edit(current.value), undefined, fontSize)
+        .style(toolbarButton).named("edit-transcript"),
       selection.button.style(toolbarButton),
       smallButton("Папки", () => chooseFolders(selected => {
         saveMeeting({ ...current.value, folders: selected })
@@ -217,7 +215,7 @@ export function showEntry(entry: Entry, justSaved = false, edit?: EditMeeting,
     ).style({ px: 12, pt: 6, pb: "comfort-bottom", gap: 4,
       display: () => selection.isActive() || tabs.visible() ? "none" : "flex",
       borderTop: "1px solid " + ink.border }),
-  ).style({ flexGrow: 1, flexShrink: 1 }), back, startAt ? "К вопросам" : returnToFolder ? "К папке" : "Назад")
+  ).style({ flexGrow: 1, flexShrink: 1 }), back, startAt ? "К вопросам" : "Назад")
 }
 
 function showFolder(folder: string, edit: EditMeeting, create: (folder: string) => void) {
@@ -240,7 +238,7 @@ function showFolder(folder: string, edit: EditMeeting, create: (folder: string) 
         demoRow("Вопросы · " + openCount(group),
           () => Router.push(showOpenQuestions(edit, folder))).named("folder-questions"),
         ...(group.length ? group.map(entry => journalRow(
-          entry.title, entry.date, () => Router.push(showEntry(entry, false, edit)),
+          entry.title, entry.date, () => Router.push(showEntry(entry, edit)),
         ).named("folder-entry")) : [caption("В этой папке пока нет встреч.")]),
       ]
     }).style({ gap: 8 }),
@@ -267,7 +265,7 @@ function showOpenQuestions(edit: EditMeeting, folder?: string) {
       return questions.length ? [UIColumn(
         sectionTitle(folderLabel(key)),
         ...questions.map(({ entry, question }) => journalRow(question.text, entry.title,
-          () => Router.push(showEntry(entry, false, edit, () => Router.pop(), question)), true)
+          () => Router.push(showEntry(entry, edit, question)), true)
           .named(open ? "open-question-entry" : "solved-question-entry")),
       ).style({ gap: 8 })] : []
     })

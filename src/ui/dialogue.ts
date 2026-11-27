@@ -16,6 +16,12 @@ export function smallButton(label: string | (() => string), click: () => void, a
     }).onClick(click)
 }
 
+function answerButton(open: boolean, click: () => void) {
+  return action(open ? "Ответить" : "Править ответ", click).style({
+    minHeight: 44, borderRadius: 10, px: 12, alignSelf: "flex-start",
+  })
+}
+
 export function openAnswer(question: Question, save: (question: Question) => void) {
   const open = isOpenQuestion(question)
   const answer = field("Ответ", "О чём договорились?", true)
@@ -75,8 +81,7 @@ export function meetingTabs(read: () => Question[], jump: (question: Question) =
       ).style({ minHeight: 44, gap: 8, justifyContent: "flex-start", $pressed: { opacity: 0.65 } })
         .onClick(() => showSource(question)).named(open ? "open-question-source" : "solved-question-source"),
       !open && questionAnswer(question) ? caption(questionAnswer(question)) : null,
-      smallButton(open ? "Ответить" : "Ответ", () => answer(question))
-        .style({ alignSelf: "flex-start" }).named(open ? "answer-open-question" : "answer-solved-question"),
+      answerButton(open, () => answer(question)).named(open ? "answer-open-question" : "answer-solved-question"),
     ).style({ px: 12, py: 6, gap: 4, bgColor: ink.surface, borderRadius: 12,
       border: "1px solid " + ink.border })) : [caption(open ? "Открытых вопросов нет." : "Решённых вопросов нет.")]
   }).style({ gap: 8, px: 16, pt: 10, pb: "comfort-bottom" })
@@ -256,8 +261,8 @@ export function timeline(
             !open ? UIText(questionAnswer(question)).style({
               fontSize: 14, color: ink.clay, lineClamp: 2,
             }) : null,
-            options.editQuestion ? smallButton(open ? "Ответить" : "Ответ", () => options.editQuestion?.(question))
-              .style({ alignSelf: "flex-start" }).named("edit-decisions") : null,
+            options.editQuestion ? answerButton(open, () => options.editQuestion?.(question))
+              .named("edit-decisions") : null,
           ).style({ mx: 16, my: 5, p: 11, gap: 3, borderRadius: 13, bgColor: ink.peach }))
         }
         const { message, name } = row

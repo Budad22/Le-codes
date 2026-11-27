@@ -10,9 +10,8 @@
     { "tap": "question-from-selection", "expect": { "text": "Реплик: 2" } },
     { "type": "linked-question-text", "text": "Когда созвонимся?" },
     { "tap": "add-linked-question", "expect": { "text": "Когда созвонимся?" } },
-    { "tap": "save-meeting" },
     { "tap": "select-messages" },
-    { "tap": "cancel-selection", "expect": { "text": "Удалить" } },
+    { "tap": "cancel-selection", "expect": { "text": "Отправить" } },
     { "tap": "screen-back" },
     { "tap": "open-questions", "expect": { "text": "Когда созвонимся?" } }
   ]

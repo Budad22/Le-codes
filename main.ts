@@ -5,7 +5,7 @@ import type { Analysis, MeetingProcessing } from "./src/contracts/meeting-engine
 import type { Entry } from "./src/meeting/history"
 import { audioInput } from "./src/ui/audio-input"
 import { meetingTabs, messageSelection, openAnswer, smallButton, speakerName, timeline } from "./src/ui/dialogue"
-import { chooseFolders, folderLabels, journalSections, saveMeeting, showEntry } from "./src/ui/journal"
+import { chooseFolders, folderLabels, journalSections, saveMeeting } from "./src/ui/journal"
 import { action, caption, demoRow, field, frame, heading, homeIntro, ink, page } from "./src/ui/notebook"
 
 let sequence = 0
@@ -28,6 +28,24 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
   let revision = initial?.revision ?? 1
   let closed = false
   let pending = false
+  const saveFailed = signal(false)
+
+  function persist() {
+    if (!messages.value.length) return true
+    const entry: Entry = {
+      id, date: dateLabel, title: title.value || "Встреча от " + dateLabel,
+      messages: messages.value, questions: questions.value, speakers: names.value,
+      summary, folders: folders.value, revision,
+    }
+    try {
+      saveMeeting(entry)
+      saveFailed.value = false
+      return true
+    } catch {
+      saveFailed.value = true
+      return false
+    }
+  }
 
   function append(items: Omit<Message, "id">[]) {
     if (!items.length) return
@@ -35,6 +53,7 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
     revision++
     summary = ""
     feedback.value = ""
+    persist()
   }
 
   const audio = audioInput(turns => {
@@ -64,6 +83,7 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
   const selection = messageSelection(() => messages.value, (text, turnIds) => {
     questions.value = [...questions.value, { id: nextId(), text, turnIds }]
     feedback.value = ""
+    persist()
   }, () => input.blur())
 
   function editMessage(message: Message) {
@@ -105,6 +125,7 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
             id: manual?.id ?? nextId(), text: value, turnIds: [message.id], note: manual?.note,
           }]
         }
+        persist()
         edit.input.blur()
         question.input.blur()
         Router.pop()
@@ -134,6 +155,7 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
       && !generated.includes(item))
     questions.value = [...kept, ...generated, ...answered]
     summary = analysis.summary
+    persist()
   }
 
   async function review() {
@@ -183,6 +205,7 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
       fields[1].node,
       action("Готово", () => {
         names.value = [fields[0].input.value.trim(), fields[1].input.value.trim()]
+        persist()
         fields.forEach(item => item.input.blur())
         Router.pop()
       }),
@@ -219,32 +242,9 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
     ], () => Router.pop()))
   }
 
-  function save() {
-    if (closed || pending) return
-    if (audio.active()) { feedback.value = "Сначала остановите запись."; return }
-    send()
-    if (!messages.value.length) { feedback.value = "Добавьте реплику."; return }
-    const entry: Entry = {
-      id, date: dateLabel, title: title.value || "Встреча от " + dateLabel,
-      messages: messages.value, questions: questions.value, speakers: names.value,
-      summary, folders: folders.value, revision,
-    }
-    try {
-      saveMeeting(entry)
-    } catch {
-      feedback.value = "Не удалось сохранить встречу."
-      return
-    }
-    closed = true
-    input.blur()
-    audio.close()
-    if (initial) Router.pop()
-    else Router.replace(showEntry(entry, true, item => Router.push(compose(item, processing)),
-      sourceFolder === undefined ? undefined : () => Router.pop()))
-  }
-
   const answer = (question: Question) => openAnswer(question, updated => {
     questions.value = questions.value.map(item => item.id === updated.id ? updated : item)
+    persist()
   })
   const chat = timeline(() => ({ messages: messages.value, questions: questions.value, speakers: names.value }),
     { editMessage, editQuestion: answer, follow: true, selection })
@@ -253,7 +253,9 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
   function back() {
     if (selection.isActive()) { selection.clear(); return }
     if (tabs.visible()) { tabs.close(); return }
+    if (saveFailed.value && !persist()) return
     closed = true
+    input.blur()
     audio.close()
     Router.pop()
   }
@@ -266,8 +268,6 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
         UIText(initial ? "Правка встречи" : "Новая встреча").style({ fontSize: 21, fontWeight: 600 }),
         UIText(() => folderLabels(folders.value)).style({ fontSize: 13, color: ink.textMuted, lineClamp: 1 }),
       ).style({ gap: 3, flexGrow: 1, flexBasis: 0 }),
-      smallButton("Сохранить", save, () => true)
-        .style({ display: () => selection.isActive() ? "none" : "flex" }).named("save-meeting"),
     ).style({ px: 16, pt: 10, pb: 5, gap: 6, alignItems: "center" }),
     tabs.bar.style({ display: () => selection.isActive() ? "none" : "flex" }),
     UIRow(
@@ -279,7 +279,10 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
       smallButton("Ещё", () => Router.push(page([
         heading("Встреча"),
         demoRow("Участники", editNames),
-        demoRow("Папки", () => chooseFolders(value => { folders.value = value }, folders.value)),
+        demoRow("Папки", () => chooseFolders(value => {
+          folders.value = value
+          persist()
+        }, folders.value)),
       ], () => Router.pop()))).style(topAction).named("meeting-options"),
     ).style({ px: 16, gap: 4, flexWrap: "wrap",
       display: () => selection.isActive() || tabs.visible() ? "none" : "flex" }),
@@ -294,6 +297,10 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
       const status = feedback.value || audio.liveStatus()
       return status ? [caption(status)] : []
     }).style({ px: 16 }),
+    UIColumn(() => saveFailed.value ? [
+      caption("Не удалось сохранить встречу."),
+      smallButton("Повторить", () => { persist() }).style({ alignSelf: "flex-start" }),
+    ] : []).style({ px: 16, gap: 4 }),
     UIColumn(
       UIRow(
         ...([0, 1] as const).map(index => smallButton(() => speakerName(index, names.value),
