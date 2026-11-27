@@ -20,6 +20,7 @@ export function openAnswer(question: Question, save: (question: Question) => voi
   const open = isOpenQuestion(question)
   const answer = field("Ответ", "О чём договорились?", true)
   const error = signal("")
+  answer.input.style({ autofocus: true })
   answer.input.value = questionAnswer(question)
   answer.input.named("shared-answer")
   function apply(resolved: boolean) {
@@ -36,7 +37,7 @@ export function openAnswer(question: Question, save: (question: Question) => voi
     answer.node,
     question.note ? caption(question.note) : null,
     action(open ? "Решить" : "Сохранить", () => apply(true)).named("save-decisions"),
-    open ? null : smallButton("Вернуть в открытые", () => apply(false)).named("reopen-question"),
+    open ? null : smallButton("Снова уточнить", () => apply(false)).named("reopen-question"),
     UIColumn(() => error.value ? [caption(error.value)] : []),
   ], () => Router.pop()))
 }

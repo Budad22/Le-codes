@@ -34,6 +34,25 @@
     { "tap": "delete-meeting", "expect": { "text": "Удалить встречу?" } },
     { "tap": "cancel-delete", "expect": { "text": "Финал или первая версия" } },
     { "tap": "delete-meeting" },
-    { "tap": "confirm-delete", "expect": { "text": "В этой папке пока нет встреч." } }
+    { "tap": "confirm-delete", "expect": { "text": "В этой папке пока нет встреч." } },
+    { "tap": "screen-back" },
+    { "tap": "new-folder" },
+    { "type": "folder-name", "text": "Архив" },
+    { "tap": "use-folder-name" },
+    { "tap": "journal-folder-1" },
+    { "tap": "new-meeting-in-folder" },
+    { "tap": "open-examples" },
+    { "tap": "example-0" },
+    { "tap": "save-meeting" },
+    { "tap": "move-meeting" },
+    { "type": "folder-name", "text": "Работа" },
+    { "tap": "use-folder-name" },
+    { "tap": "apply-folders", "expect": { "text": "Архив, Работа" } },
+    { "tap": "screen-back" },
+    { "tap": "delete-folder" },
+    { "tap": "delete-with-meetings", "expect": { "text": "Работа" } },
+    { "tap": "journal-folder-1", "expect": { "text": "В этой папке пока нет встреч." } },
+    { "tap": "screen-back" },
+    { "tap": "open-questions", "expect": { "text": "Открытых вопросов нет." } }
   ]
 }

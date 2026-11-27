@@ -29,7 +29,7 @@ const folders = computed(() => {
 const openCount = (entries: Entry[]) => entries.reduce((count, entry) =>
   count + entry.questions.filter(isOpenQuestion).length, 0)
 const openQuestions = computed(() => openCount(journal.value.entries))
-const inbox = "Входящие"
+const inbox = "Без папки"
 export const folderLabel = (folder?: string) =>
   !folder ? inbox : folder === inbox ? folder + " (пользовательская)" : folder
 export const folderLabels = (names: string[]) => names.length ? names.map(folderLabel).join(", ") : inbox
@@ -70,16 +70,23 @@ function deleteButton(text: string, click: () => void, fontSize = 14) {
       $pressed: { opacity: 0.65 } }).onClick(click)
 }
 
-function confirmDeletion(title: string, detail: string, remove: () => void) {
+function confirmDeletion(title: string, detail: string, remove: () => void, withMeetings?: () => void) {
   const error = signal("")
+  function confirm(removeItems: () => void) {
+    try { removeItems() }
+    catch { error.value = "Не удалось удалить."; return }
+    Router.pop(-2)
+  }
   Router.push(page([
     heading(title, 31),
     caption(detail),
-    action("Удалить", () => {
-      try { remove() }
-      catch { error.value = "Не удалось удалить."; return }
-      Router.pop(-2)
-    }).style({ bgColor: ink.danger }).named("confirm-delete"),
+    action(withMeetings ? "Удалить только папку" : "Удалить", () => confirm(remove))
+      .style({ bgColor: withMeetings ? ink.accent : ink.danger }).named("confirm-delete"),
+    withMeetings ? UIColumn(
+      caption("При удалении вместе с папкой встречи и их вопросы исчезнут и из других папок."),
+      action("Удалить папку и встречи", () => confirm(withMeetings))
+        .style({ bgColor: ink.danger }).named("delete-with-meetings"),
+    ).style({ gap: 8 }) : null,
     smallButton("Отмена", () => Router.pop()).named("cancel-delete"),
     UIColumn(() => error.value ? [caption(error.value)] : []),
   ], () => Router.pop()))
@@ -117,7 +124,7 @@ export function chooseFolders(select?: (folders: string[]) => void, initial: str
       return
     }
     if (value.toLowerCase() === folderLabel().toLowerCase()) {
-      error.value = "«Входящие» — системная папка."
+      error.value = "Название «Без папки» уже используется."
       return
     }
     const existing = names.value.find(folder => folder.toLowerCase() === value.toLowerCase())
@@ -142,7 +149,7 @@ export function chooseFolders(select?: (folders: string[]) => void, initial: str
   Router.push(page([
     heading(select ? "Папки встречи" : "Новая папка"),
     ...(select ? [
-      caption("Отметьте нужные папки. Без выбора встреча останется во входящих."),
+      caption("Отметьте нужные папки."),
       UIColumn(() => names.value.map((folder, i) => smallButton(
         () => (selected.value.has(folder) ? "✓  " : "○  ") + folderLabel(folder),
         () => toggle(folder), () => selected.value.has(folder),
@@ -214,6 +221,16 @@ export function showEntry(entry: Entry, justSaved = false, edit?: EditMeeting,
 }
 
 function showFolder(folder: string, edit: EditMeeting, create: (folder: string) => void) {
+  function removeFolder(withMeetings: boolean) {
+    const current = journal.value
+    update({
+      folders: current.folders.filter(name => name !== folder),
+      entries: withMeetings
+        ? current.entries.filter(entry => !entry.folders.includes(folder))
+        : current.entries.map(entry => entry.folders.includes(folder)
+          ? { ...entry, folders: entry.folders.filter(name => name !== folder) } : entry),
+    })
+  }
   return page([
     heading(folderLabel(folder)),
     action("Новая встреча", () => create(folder)).named("new-meeting-in-folder"),
@@ -227,18 +244,15 @@ function showFolder(folder: string, edit: EditMeeting, create: (folder: string) 
         ).named("folder-entry")) : [caption("В этой папке пока нет встреч.")]),
       ]
     }).style({ gap: 8 }),
-    folder ? deleteButton("Удалить папку", () => confirmDeletion(
-      "Удалить папку?",
-      "Встречи останутся в других папках. Если папок больше нет, встреча появится во «Входящих».",
-      () => {
-        const current = journal.value
-        update({
-          folders: current.folders.filter(name => name !== folder),
-          entries: current.entries.map(entry => entry.folders.includes(folder)
-            ? { ...entry, folders: entry.folders.filter(name => name !== folder) } : entry),
-        })
-      },
-    )).named("delete-folder") : null,
+    folder ? deleteButton("Удалить папку", () => {
+      const hasMeetings = Boolean(folders.value.get(folder)?.length)
+      confirmDeletion(
+        "Удалить папку?",
+        hasMeetings ? "Если удалить только папку, встречи останутся в журнале." : "«" + folder + "»",
+        () => removeFolder(false),
+        hasMeetings ? () => removeFolder(true) : undefined,
+      )
+    }).named("delete-folder") : null,
   ], () => Router.pop())
 }
 
