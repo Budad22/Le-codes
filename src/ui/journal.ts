@@ -64,8 +64,8 @@ function journalRow(title: string, detail: string, click: () => void, source = f
   }).onClick(click)
 }
 
-function deleteButton(text: string, click: () => void) {
-  return UIButton(UIText(text).style({ color: ink.danger, fontSize: 14, fontWeight: 600 }))
+function deleteButton(text: string, click: () => void, fontSize = 14) {
+  return UIButton(UIText(text).style({ color: ink.danger, fontSize, fontWeight: 600 }))
     .style({ minHeight: 44, px: 10, py: 4, borderRadius: 10, bgColor: ink.surface,
       $pressed: { opacity: 0.65 } }).onClick(click)
 }
@@ -158,13 +158,14 @@ export function chooseFolders(select?: (folders: string[]) => void, initial: str
 
 export function showEntry(entry: Entry, justSaved = false, edit?: EditMeeting,
   returnToFolder?: () => void, startAt?: Question) {
+  const fontSize = 13
   const current = computed(() => journal.value.entries.find(item => item.id === entry.id) ?? entry)
   const selection = messageSelection(() => current.value.messages, (text, turnIds) => {
     const item = current.value
     let sequence = item.questions.length + 1
     while (item.questions.some(question => question.id === "linked-" + sequence)) sequence++
     saveMeeting({ ...item, questions: [...item.questions, { id: "linked-" + sequence, text, turnIds }] })
-  })
+  }, undefined, fontSize)
   const exit = returnToFolder ?? (() => justSaved ? Router.pop(0) : Router.pop())
   const answer = (question: Question) => openAnswer(question, updated => {
     const item = current.value
@@ -177,6 +178,7 @@ export function showEntry(entry: Entry, justSaved = false, edit?: EditMeeting,
     else if (!startAt && tabs.visible()) tabs.close()
     else exit()
   }
+  const toolbarButton = { flexGrow: 1, px: 3 } as const
   return frame(UIColumn(
     UIColumn(
       UIText(() => current.value.title).style({ fontSize: 22, fontWeight: 600, lineClamp: 2 }),
@@ -188,26 +190,27 @@ export function showEntry(entry: Entry, justSaved = false, edit?: EditMeeting,
     tabs.body,
     chat.node.style({ display: () => tabs.visible() ? "none" : "flex" }),
     UIRow(
-      edit ? smallButton("Править", () => edit(current.value)).named("edit-transcript") : null,
-      selection.button,
+      edit ? smallButton("Править", () => edit(current.value), undefined, fontSize)
+        .style(toolbarButton).named("edit-transcript") : null,
+      selection.button.style(toolbarButton),
       smallButton("Папки", () => chooseFolders(selected => {
         saveMeeting({ ...current.value, folders: selected })
-      }, current.value.folders)).named("move-meeting"),
-      UIColumn(() => current.value.summary ? [smallButton("Итог", () => Router.push(page([
+      }, current.value.folders), undefined, fontSize).style(toolbarButton).named("move-meeting"),
+      smallButton("Итог", () => Router.push(page([
         heading("Итог"),
         caption(current.value.summary),
-      ], () => Router.pop())))] : []),
+      ], () => Router.pop())), undefined, fontSize).style({
+        ...toolbarButton, display: () => current.value.summary ? "flex" : "none",
+      }),
       deleteButton("Удалить", () => confirmDeletion(
         "Удалить встречу?",
         "«" + current.value.title + "» исчезнет из всех папок вместе с её репликами и вопросами.",
         () => update({ ...journal.value, entries: journal.value.entries.filter(item => item.id !== entry.id) }),
-      )).named("delete-meeting"),
-      smallButton(startAt ? "К вопросам" : returnToFolder ? "К папке" : "Готово", back)
-        .named("back-to-meetings"),
-    ).style({ px: 12, pt: 6, pb: "comfort-bottom", gap: 4, flexWrap: "wrap",
+      ), fontSize).style(toolbarButton).named("delete-meeting"),
+    ).style({ px: 12, pt: 6, pb: "comfort-bottom", gap: 4,
       display: () => selection.isActive() || tabs.visible() ? "none" : "flex",
       borderTop: "1px solid " + ink.border }),
-  ).style({ flexGrow: 1, flexShrink: 1 }), back, startAt ? "К вопросам" : "Назад")
+  ).style({ flexGrow: 1, flexShrink: 1 }), back, startAt ? "К вопросам" : returnToFolder ? "К папке" : "Назад")
 }
 
 function showFolder(folder: string, edit: EditMeeting, create: (folder: string) => void) {

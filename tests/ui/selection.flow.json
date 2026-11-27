@@ -12,8 +12,8 @@
     { "tap": "add-linked-question", "expect": { "text": "Когда созвонимся?" } },
     { "tap": "save-meeting" },
     { "tap": "select-messages" },
-    { "tap": "cancel-selection", "expect": { "text": "Готово" } },
-    { "tap": "back-to-meetings" },
+    { "tap": "cancel-selection", "expect": { "text": "Удалить" } },
+    { "tap": "screen-back" },
     { "tap": "open-questions", "expect": { "text": "Когда созвонимся?" } }
   ]
 }

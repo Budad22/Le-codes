@@ -5,8 +5,9 @@ import { action, caption, field, heading, ink, page, sectionTitle } from "./note
 export const speakerName = (speaker: Speaker | null, names?: [string, string]) =>
   speaker === null ? "Без автора" : names?.[speaker] || (speaker === 0 ? "Участник 1" : "Участник 2")
 
-export function smallButton(label: string | (() => string), click: () => void, active?: () => boolean) {
-  return UIButton(UIText(label).style({ fontSize: 14, fontWeight: 600,
+export function smallButton(label: string | (() => string), click: () => void, active?: () => boolean,
+  fontSize = 14) {
+  return UIButton(UIText(label).style({ fontSize, fontWeight: 600,
     color: active ? () => active() ? ink.accent : ink.text : ink.text }))
     .style({
       minHeight: 44, px: 10, py: 4, borderRadius: 10,
@@ -98,6 +99,7 @@ export function meetingTabs(read: () => Question[], jump: (question: Question) =
 export function messageSelection(
   read: () => Message[], addQuestion: (text: string, turnIds: string[]) => void,
   onStart?: () => void,
+  buttonFontSize = 14,
 ) {
   const active = signal(false)
   const selected = signal<ReadonlySet<string>>(new Set())
@@ -145,7 +147,7 @@ export function messageSelection(
 
   return {
     isActive, has, toggle, clear, start,
-    button: smallButton("Выбрать", () => start()).named("select-messages")
+    button: smallButton("Выбрать", () => start(), undefined, buttonFontSize).named("select-messages")
       .style({ display: () => !active.value && read().length ? "flex" : "none" }),
     toolbar: UIRow(
       smallButton("Отмена", clear).named("cancel-selection"),

@@ -17,7 +17,7 @@
     { "type": "folder-name", "text": "Выпуск" },
     { "tap": "use-folder-name", "expect": { "text": "✓  Выпуск" } },
     { "tap": "apply-folders", "expect": { "text": "Редакция, Выпуск" } },
-    { "tap": "back-to-meetings", "expect": { "text": "Финал или первая версия" } },
+    { "tap": "screen-back", "expect": { "text": "Финал или первая версия" } },
     { "tap": "folder-questions", "expect": { "text": "Что именно сдаём в пятницу?" } },
     { "tap": "screen-back" },
     { "tap": "screen-back", "expect": { "text": "Папки" } },
