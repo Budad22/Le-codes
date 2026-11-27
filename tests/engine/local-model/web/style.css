@@ -1,0 +1,36 @@
+:root {
+  font: 16px/1.45 system-ui, sans-serif;
+  color-scheme: light dark;
+}
+
+body {
+  margin: 0;
+}
+
+main {
+  max-width: 38rem;
+  margin: auto;
+  padding: 12px;
+}
+
+form {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+}
+
+button, textarea {
+  font: inherit;
+  padding: 8px;
+}
+
+textarea {
+  box-sizing: border-box;
+  width: 100%;
+  resize: vertical;
+}
+
+output {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

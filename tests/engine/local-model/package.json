@@ -1,0 +1,15 @@
+{
+  "name": "lecodes-local-model-probe",
+  "version": "1.0.0",
+  "scripts": {
+    "build": "vite build web --base ./ --outDir ../dist --emptyOutDir",
+    "preview": "vite preview web --outDir ../dist"
+  },
+  "dependencies": {
+    "@wllama/wllama": "2.4.0"
+  },
+  "devDependencies": {
+    "vite": "7.3.8"
+  },
+  "private": true
+}

@@ -1,0 +1,4 @@
+.lecodes/
+.env
+node_modules/
+dist/
