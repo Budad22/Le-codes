@@ -5,6 +5,7 @@ export type Entry = {
   quotes: [string, string]
   summary: string
   question: string
+  folder?: string
 }
 
 const key = "meeting.history.v1"
@@ -14,7 +15,9 @@ function isEntry(value: unknown): value is Entry {
   const entry = value as Record<string, unknown>
   return typeof entry.id === "string" && typeof entry.date === "string"
     && typeof entry.title === "string" && typeof entry.summary === "string"
-    && typeof entry.question === "string" && Array.isArray(entry.quotes)
+    && typeof entry.question === "string"
+    && (entry.folder === undefined || typeof entry.folder === "string")
+    && Array.isArray(entry.quotes)
     && entry.quotes.length === 2 && entry.quotes.every((quote: unknown) => typeof quote === "string")
 }
 
@@ -29,7 +32,9 @@ export function loadHistory(): Entry[] {
 }
 
 export function saveEntry(entry: Entry, entries: readonly Entry[]): Entry[] {
-  const next = [entry, ...entries.filter(item => item.id !== entry.id)]
+  const next = entries.some(item => item.id === entry.id)
+    ? entries.map(item => item.id === entry.id ? entry : item)
+    : [entry, ...entries]
   localStorage.setItem(key, JSON.stringify({ schemaVersion: 1, entries: next }))
   return next
 }

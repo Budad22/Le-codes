@@ -1,44 +1,18 @@
 import { analyzeExample, examples } from "./src/meeting/examples"
-import { loadHistory, saveEntry } from "./src/meeting/history"
 import type { Entry } from "./src/meeting/history"
+import { chooseFolder, folderLabel, journalSections, saveMeeting, showEntry } from "./src/ui/journal"
 import {
   action, caption, demoRow, field, heading, homeIntro, ink, page, questionNote, quote, sectionTitle,
 } from "./src/ui/notebook"
 
-let historyReadable = true
-const history = signal<Entry[]>([])
-try {
-  history.value = loadHistory()
-} catch {
-  historyReadable = false
-}
-
 let nextMeeting = 0
-
-function showEntry(entry: Entry, justSaved = false) {
-  const savedLabel = UIText("✓  Сохранено в журнале").style({
-    color: ink.accent, fontWeight: 600, fontSize: 14,
-  })
-  const screen = page([
-    justSaved ? savedLabel : null,
-    heading(entry.title),
-    caption(entry.date),
-    entry.question ? questionNote("Открытый вопрос", entry.question) : null,
-    caption(entry.summary),
-    quote(entry.quotes[0], 1),
-    quote(entry.quotes[1], 2),
-    action("К встречам", () => Router.pop(0)).named("back-to-meetings"),
-  ], () => Router.pop(0))
-  return justSaved ? screen.onOpen(() => {
-    savedLabel.animateFrom({ opacity: 0.25, duration: 180 })
-  }) : screen
-}
 
 function compose() {
   const first = field("Первый участник", "Например, «Финал в пятницу?»")
   const second = field("Второй участник", "Что прозвучало в ответ?")
   const feedback = signal("")
   const selectedExample = signal("")
+  const folder = signal<string | undefined>(undefined)
   const date = new Date()
   const dateLabel = String(date.getDate()).padStart(2, "0") + "."
     + String(date.getMonth() + 1).padStart(2, "0") + "." + date.getFullYear()
@@ -70,21 +44,21 @@ function compose() {
       UIColumn(quote(a, 1), quote(b, 2)).style({ gap: 8 }),
       ...(analysis && !generatedQuestion ? [caption(summary)] : []),
       question.node,
+      UIColumn(() => [demoRow("Папка: " + folderLabel(folder.value), () => {
+        question.input.blur()
+        chooseFolder(selected => { folder.value = selected })
+      }).named("select-meeting-folder")]),
       action("Сохранить итог", () => {
         if (saved) return
         const openQuestion = question.input.value.trim() || generatedQuestion || ""
-        if (!historyReadable) {
-          saveError.value = "История повреждена. Прежние записи сохранены."
-          return
-        }
         const entry: Entry = {
           id, date: dateLabel, title: analysis?.questions[0]?.topic ?? "Встреча от " + dateLabel,
-          quotes: [a, b], summary, question: openQuestion,
+          quotes: [a, b], summary, question: openQuestion, folder: folder.value,
         }
         try {
-          history.value = saveEntry(entry, history.value)
-        } catch {
-          saveError.value = "Не удалось сохранить итог. Попробуйте ещё раз."
+          saveMeeting(entry)
+        } catch (cause) {
+          saveError.value = cause instanceof Error ? cause.message : "Не удалось сохранить итог."
           return
         }
         saved = true
@@ -125,19 +99,5 @@ function compose() {
 Router.init(page([
   homeIntro(),
   action("Новая встреча", () => Router.push(compose())).named("new-meeting"),
-  sectionTitle("Встречи"),
-  ...(historyReadable ? [] : [caption("Не удалось открыть локальную историю.")]),
-  UIColumn(() => {
-    const entries = history.value
-    return entries.length ? entries.map(entry => UIButton(UIColumn(
-      caption(entry.date),
-      sectionTitle(entry.title),
-      ...(entry.question ? [caption(entry.question)] : []),
-    ).style({ gap: 5, flexGrow: 1 })).style({
-      minHeight: 56, p: 14, bgColor: ink.surface, borderRadius: 13,
-      border: "1px solid " + ink.border, $pressed: { opacity: 0.7 },
-    }).onClick(() => Router.push(showEntry(entry))).named("history-" + entry.id)) : historyReadable
-      ? [caption("Сохранённых встреч пока нет.")]
-      : []
-  }).style({ gap: 10 }),
+  ...journalSections(),
 ]))

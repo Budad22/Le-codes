@@ -1,10 +1,19 @@
 {
-  "name": "Save an open question",
+  "name": "Find a saved question and move its meeting",
   "steps": [
     { "tap": "new-meeting", "expect": { "text": "Новая встреча" } },
     { "tap": "example-0" },
     { "tap": "open-review", "expect": { "text": "Что именно сдаём в пятницу?" } },
     { "tap": "save-meeting", "expect": { "text": "Открытый вопрос" } },
-    { "tap": "back-to-meetings", "expect": { "text": "Что именно сдаём в пятницу?" } }
+    { "tap": "back-to-meetings", "expect": { "text": "Открытые вопросы" } },
+    { "tap": "open-questions", "expect": { "text": "Что именно сдаём в пятницу?" } },
+    { "tap": "open-question-entry", "expect": { "text": "Финал в пятницу?" } },
+    { "tap": "move-meeting", "expect": { "text": "Название новой папки" } },
+    { "type": "folder-name", "text": "Проект Маяк" },
+    { "tap": "use-folder-name", "expect": { "text": "Папка: Проект Маяк" } },
+    { "tap": "back-to-meetings", "expect": { "text": "Открытые вопросы" } },
+    { "tap": "screen-back", "expect": { "text": "Папки с репликами" } },
+    { "tap": "journal-folder", "expect": { "text": "Проект Маяк" } },
+    { "tap": "folder-entry", "expect": { "text": "В пятницу покажем первую версию." } }
   ]
 }

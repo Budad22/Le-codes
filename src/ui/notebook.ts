@@ -63,7 +63,7 @@ export function page(children: UINodeChild[], back?: () => void) {
     UIText("Протокол").style({ fontWeight: 600, fontSize: 18, flexGrow: 1 }),
     back ? UIButton(UIText("‹ Назад").style({ color: ink.accent, fontSize: 15, fontWeight: 600 }))
       .style({ minHeight: 48, px: 8, $pressed: { opacity: 0.68, duration: 110 } })
-      .onClick(back) : null,
+      .onClick(back).named("screen-back") : null,
   ).style({
     px: "comfort-x", pt: "comfort-top", pb: 11, minHeight: 58, gap: 10, alignItems: "center",
     borderBottom: "1px solid " + ink.border,
