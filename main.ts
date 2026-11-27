@@ -30,16 +30,19 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
   let pending = false
   const saveFailed = signal(false)
 
-  function persist() {
-    if (!messages.value.length) return true
+  function store(draft = { messages: messages.value, summary, revision }) {
+    if (!draft.messages.length) return
     const entry: Entry = {
       id, date: dateLabel, title: title.value || "Встреча от " + dateLabel,
-      messages: messages.value, questions: questions.value, speakers: names.value,
-      summary, folders: folders.value, revision,
+      ...draft, questions: questions.value, speakers: names.value, folders: folders.value,
     }
+    saveMeeting(entry)
+    saveFailed.value = false
+  }
+
+  function persist() {
     try {
-      saveMeeting(entry)
-      saveFailed.value = false
+      store()
       return true
     } catch {
       saveFailed.value = true
@@ -57,8 +60,14 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
   }
 
   const audio = audioInput(turns => {
-    append(dialogueFromAudio(turns))
-  }, processing ? file => processing.transcribeFile(file) : undefined)
+    const next = [...messages.value, ...dialogueFromAudio(turns).map(item => ({ ...item, id: nextId() }))]
+    try { store({ messages: next, summary: "", revision: revision + 1 }) }
+    catch { throw new Error("save_failed") }
+    messages.value = next
+    revision++
+    summary = ""
+    feedback.value = ""
+  }, processing ? (file, active) => processing.transcribeFile(file, active) : undefined)
 
   const input = UIInput().style({
     height: 44, px: 12, flexBasis: 0, flexGrow: 1, enterKey: "send",
@@ -214,7 +223,14 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
 
   function openAudio() {
     audio.suspend()
-    const back = () => { audio.suspend(); Router.pop() }
+    const back = () => {
+      if (!audio.leave()) {
+        toast("Остановите или отмените текущую операцию.")
+        return
+      }
+      Router.pop()
+      setTimeout(chat.scrollToEnd, 0)
+    }
     Router.push(page([
       heading("Аудио"),
       audio.createView(),

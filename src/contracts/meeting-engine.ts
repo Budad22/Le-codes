@@ -36,7 +36,7 @@ export interface MeetingEngine {
 }
 
 /** Optional engine entry point shared by audio recorded in the app and the system picker. */
-export type TranscribeAudioFile = (audio: File) => Promise<readonly Turn[]>
+export type TranscribeAudioFile = (audio: File, active?: () => boolean) => Promise<readonly Turn[]>
 
 export type MeetingProcessing = Pick<MeetingEngine, "prepare" | "analyze"> & {
   transcribeFile: TranscribeAudioFile

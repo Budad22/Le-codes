@@ -1,5 +1,21 @@
 import type { TranscribeAudioFile, Turn } from "../contracts/meeting-engine"
 import { caption, demoRow, sectionTitle } from "./notebook"
+import { readTranscriptionConnection, serverTranscriber } from "../meeting/transcription"
+import type { TranscriptionConnection } from "../meeting/transcription"
+import { openTranscriptionSettings } from "./transcription-settings"
+
+const connection = signal<TranscriptionConnection | null>(null)
+void readTranscriptionConnection().then(value => { connection.value = value })
+
+const transcriptionErrors: Record<string, string> = {
+  audio_too_large: "Файл больше 48 МБ.",
+  audio_too_long: "Запись длиннее часа.",
+  invalid_audio: "Не удалось прочесть звук в этом файле.",
+  server_busy: "Сервер уже расшифровывает запись. Повторите чуть позже.",
+  unauthorized: "Сервер не принял ключ. Проверьте подключение.",
+  server_unavailable: "Сервер недоступен. Повторите позже.",
+  save_failed: "Не удалось сохранить реплики. Файл можно расшифровать снова.",
+}
 
 function message(cause: unknown) {
   const code = cause instanceof Error ? cause.message : cause
@@ -11,10 +27,10 @@ function message(cause: unknown) {
 
 export function audioInput(
   fill: (turns: readonly Turn[]) => void,
-  transcribe?: TranscribeAudioFile,
+  localTranscribe?: TranscribeAudioFile,
 ) {
   const mobile = device.platform === "android" || device.platform === "ios"
-  const canRecord = mobile && AudioRecorder.supported
+  const canRecord = AudioRecorder.supported
   const dictation = mobile && SpeechRecognizer.supported
   const state = signal<"idle" | "starting" | "recording" | "busy" | "dictating" | "finishing">("idle")
   const status = signal("")
@@ -25,6 +41,7 @@ export function audioInput(
   let recorder: AudioRecorder | undefined
   let speech: SpeechRecognizer | undefined
   let version = 0
+  const canTranscribe = () => Boolean(localTranscribe || connection.value)
 
   function stopPlayback() {
     player?.stop()
@@ -52,10 +69,12 @@ export function audioInput(
   }
 
   async function applyTranscript(file: File, operation: number) {
+    const server = connection.value
+    const transcribe = localTranscribe ?? (server ? serverTranscriber(server) : undefined)
     if (!transcribe) return
     status.value = "Распознаём запись…"
     try {
-      const turns = (await transcribe(file)).flatMap(turn =>
+      const turns = (await transcribe(file, () => operation === version)).flatMap(turn =>
         typeof turn?.text === "string" && turn.text.trim() ? [{
           ...turn,
           speakerId: typeof turn.speakerId === "string" ? turn.speakerId.trim() : undefined,
@@ -71,8 +90,11 @@ export function audioInput(
       status.value = turns.every(turn => turn.speakerId?.trim())
         ? "Расшифровка добавлена. Проверьте участников."
         : "Расшифровка добавлена. Назначьте авторов фрагментам без имени."
-    } catch {
-      if (operation === version) status.value = "Не удалось расшифровать файл. Можно повторить попытку."
+    } catch (cause) {
+      if (operation === version) {
+        const code = cause instanceof Error ? cause.message : ""
+        status.value = transcriptionErrors[code] ?? "Не удалось расшифровать. Можно повторить."
+      }
     }
   }
 
@@ -88,7 +110,7 @@ export function audioInput(
       current.addEventListener("ended", () => {
         if (recorder === current) void finish()
       })
-      await current.start()
+      await current.start({ bitrate: 96, maxDuration: 60 * 60 * 1000 })
       if (operation !== version) {
         current.cancel()
         return
@@ -156,7 +178,7 @@ export function audioInput(
 
   async function analyzeAudio() {
     const file = audio.value
-    if (!file || !transcribe || transcribed.value || state.value !== "idle") return
+    if (!file || !canTranscribe() || transcribed.value || state.value !== "idle") return
     const operation = ++version
     stopPlayback()
     state.value = "busy"
@@ -252,6 +274,12 @@ export function audioInput(
 
   const createView = () => UIColumn(
     sectionTitle("Диктофон"),
+    UIColumn(() => !localTranscribe && state.value === "idle" ? [
+      demoRow(connection.value ? "Сервер расшифровки" : "Подключить расшифровку", () =>
+        openTranscriptionSettings(connection.value, value => { connection.value = value }),
+      ).named("asr-settings"),
+      connection.value ? caption("Аудио отправляется на подключённый сервер.") : null,
+    ] : []),
     UIColumn(() => {
       const file = audio.value
       switch (state.value) {
@@ -271,10 +299,10 @@ export function audioInput(
           demoRow("Выбрать аудиофайл", () => { void pickFile() }).named("import-audio"),
           file ? caption(file.name) : null,
           file ? demoRow(playing.value ? "Остановить" : "Прослушать", () => play(file)) : null,
-          file && transcribe && !transcribed.value
-            ? demoRow("Повторить расшифровку", () => { void analyzeAudio() }) : null,
+          file && canTranscribe() && !transcribed.value
+            ? demoRow("Расшифровать", () => { void analyzeAudio() }).named("retry-transcription") : null,
           file && transcribed.value ? caption("Текст добавлен к репликам.") : null,
-          file && !transcribe ? caption("Расшифровка файла недоступна.") : null,
+          file && !canTranscribe() ? caption("Подключите сервер для расшифровки.") : null,
           file ? demoRow("Открепить аудиофайл", close).named("discard-draft-audio") : null,
         ]
       }
@@ -283,7 +311,12 @@ export function audioInput(
   ).style({ gap: 5 })
 
   return {
-    createView, close, suspend: cancel, active: () => state.value !== "idle",
+    createView, close, suspend: cancel,
+    leave: () => {
+      if (state.value !== "idle") return false
+      stopPlayback()
+      return true
+    },
     canDictate: dictation,
     listening: () => state.value === "dictating",
     toggleLive: () => {

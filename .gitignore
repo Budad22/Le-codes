@@ -1,3 +1,6 @@
 .lecodes/
 node_modules/
 .artifacts/
+/transcription/.venv/
+/transcription/models/
+__pycache__/
