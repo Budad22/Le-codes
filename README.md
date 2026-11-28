@@ -12,6 +12,10 @@
 
 Распознавание выполняет Faster Whisper на сервере команды. LeCodes временно хранит копию аудио для обработки. Телефону нужен интернет. При необходимости свой сервер можно указать в **«Ещё» → «Сервер расшифровки»**. [Инструкция по запуску сервиса](https://github.com/Budad22/Le-codes/blob/feature/hearing-workspace/transcription/README.md)
 
+## Разбор несостыковок
+
+В сохранённом заседании откройте **«Ещё» → «Сервер разбора»**. После подключения нажмите **«Найти несостыковки»** в протоколе. [Настройка и контракт](https://github.com/Budad22/Le-codes/blob/feature/hearing-workspace/README.md#сервер-разбора)
+
 ## Разработка и хакатон
 
 Исходный код находится в ветке `feature/hearing-workspace`. Откройте её для работы с приложением и CLI. [Исходники и команды проверок](https://github.com/Budad22/Le-codes/tree/feature/hearing-workspace)
