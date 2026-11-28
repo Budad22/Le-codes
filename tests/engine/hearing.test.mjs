@@ -43,6 +43,21 @@ test("hearing input rejects duplicate turn IDs and unknown requested tasks", () 
   assert.throws(() => hearingInput({ turns, tasks: ["question"] }), /summary/u)
 })
 
+test("a long hearing keeps a short timeline and can revisit an earlier topic", async () => {
+  const transcript = Array.from({ length: 20 }, (_, index) => ({ id: index + 1, speakerId: "Свидетель",
+    role: "свидетель", text: "Суд заслушал подробности. ".repeat(30) }))
+  transcript[0].text = "Квитанция о залоге подписана вечером."
+  transcript.at(-1).text = "Квитанция о залоге подписана утром."
+  const report = await analyzeHearing({ turns: transcript }, async (messages, task) => {
+    const ids = messages[1].content.split("\n").map(line => JSON.parse(line).id)
+    if (task === "summary") return { summary: ids.map(id => ({ kind: "показания", text: "Свидетель дал пояснение.", turnIds: [id] })) }
+    return { disagreements: ids.includes(1) && ids.includes(20) ?
+      [{ turnIds: [1, 20], askTurnIds: [20], question: "Когда подписали квитанцию о залоге?" }] : [] }
+  })
+  assert.equal(report.summary.length, 14)
+  assert.deepEqual(report.disagreements.map(item => item.turnIds), [[1, 20]])
+})
+
 test("the hearing HTTP route uses the requested model and keeps the original evidence IDs", async t => {
   const inferHearing = hearingInference({ summaryUpstream: "http://127.0.0.1:18080",
     disagreementUpstream: "http://127.0.0.1:18081", adapterIds: { disagreements: 1 },

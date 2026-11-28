@@ -41,7 +41,7 @@ export function connectRecording({ onTurns, canPrepare, onBusy }) {
     worker = undefined
     pendingAudio = undefined
     busy(false)
-    record.textContent = "Записать разговор"
+    record.textContent = "Записать заседание"
     prepare.disabled = false
     status.textContent = message
   }
@@ -86,7 +86,7 @@ export function connectRecording({ onTurns, canPrepare, onBusy }) {
       if (data.error) return reset(data.error)
       if (data.progress) { status.textContent = data.progress; return }
       busy(false)
-      if (data.ready) status.textContent = "Можно записать разговор или выбрать аудиофайл."
+      if (data.ready) status.textContent = "Можно записать заседание или выбрать аудиофайл."
       if (data.turns) {
         if (player.src) URL.revokeObjectURL(player.src)
         player.src = URL.createObjectURL(pendingAudio)
@@ -122,7 +122,7 @@ export function connectRecording({ onTurns, canPrepare, onBusy }) {
         const blob = new Blob(parts, { type: activeRecorder.mimeType })
         recorder = undefined
         releaseMic()
-        record.textContent = "Записать разговор"
+        record.textContent = "Записать заседание"
         void decode(blob)
       }
       recorder.start()

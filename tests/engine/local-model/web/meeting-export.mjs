@@ -1,4 +1,5 @@
 import { summarize } from "../../../../engine/expectations/meeting.mjs"
+import { extractSummary } from "../../../../engine/expectations/summary.mjs"
 
 export function timestamp(ms) {
   const seconds = Math.floor(ms / 1000)
@@ -7,8 +8,8 @@ export function timestamp(ms) {
 
 export function meetingText(turns, revision, assessment, hearingSummary) {
   const review = Array.isArray(assessment?.questions)
-  const report = hearingSummary?.revision === revision ? hearingSummary : undefined
   const legacy = assessment && !review ? summarize(turns, revision, assessment) : undefined
+  const report = hearingSummary?.revision === revision ? hearingSummary : legacy ?? extractSummary(turns, revision)
   const lines = ["Расшифровка заседания"]
   function turnLine(turn) {
     const time = turn.startMs != null ? timestamp(turn.startMs) + "–" + timestamp(turn.endMs) + " " : ""
@@ -33,7 +34,7 @@ export function meetingText(turns, revision, assessment, hearingSummary) {
       }
     }
   }
-  for (const [title, entries] of [["Краткое изложение заседания", report?.summary ?? legacy?.summary],
+  for (const [title, entries] of [["Краткое изложение заседания", report.summary],
     ["Явные согласования", legacy?.decisions], ["Открытые вопросы", legacy?.open]]) {
     if (entries?.length) lines.push("", title, ...entries.map(item => `[${item.turnIds.join(", ")}] ${item.text}`))
   }

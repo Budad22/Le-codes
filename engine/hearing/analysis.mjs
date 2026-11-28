@@ -4,6 +4,9 @@ const kinds = new Set(["объяснения", "показания", "ходат
 const roles = new Set(["судья", "секретарь", "истец", "ответчик", "третье лицо", "представитель",
   "свидетель", "эксперт", "специалист", "переводчик", "прокурор", "подсудимый", "защитник", "потерпевший"])
 const tasks = new Set(Object.keys(prompts))
+const summaryLimit = 14
+const summaryPriority = { "решение суда": 5, "ходатайство": 4, "ход заседания": 3,
+  "доказательство": 2, "показания": 2, "объяснения": 1 }
 
 export function hearingInput(body) {
   if (!Array.isArray(body?.turns) || body.turns.length < 1 || body.turns.length > 3000) {
@@ -46,8 +49,10 @@ function slices(turns, labels) {
   while (start < turns.length) {
     let end = start
     let size = 0
-    while (end < turns.length && (size < 3100 || end === start)) {
-      size += line(turns[end], labels).length
+    while (end < turns.length) {
+      const length = line(turns[end], labels).length
+      if (size + length > 3100 && end > start) break
+      size += length
       end++
     }
     result.push(turns.slice(start, end))
@@ -55,6 +60,65 @@ function slices(turns, labels) {
     start = Math.max(start + 1, end - 3)
   }
   return result
+}
+
+function terms(text) {
+  return new Set((text.toLocaleLowerCase("ru").replaceAll("ё", "е").match(/[а-яa-z]{5,}|\d{2,}/gu) ?? [])
+    .map(word => word.slice(0, 6)))
+}
+
+function evidenceIndex(turns) {
+  const byTerm = new Map()
+  for (const [index, turn] of turns.entries()) {
+    for (const term of terms(turn.text)) {
+      if (!byTerm.has(term)) byTerm.set(term, [])
+      byTerm.get(term).push(index)
+    }
+  }
+  return byTerm
+}
+
+function earlierEvidence(window, turns, positions, byTerm) {
+  const start = positions.get(window[0].id)
+  const selected = new Set()
+  let remaining = 850
+  const termsInWindow = terms(window.map(turn => turn.text).join(" "))
+  const matches = new Map()
+  for (const term of termsInWindow) {
+    const occurrences = byTerm.get(term)
+    if (occurrences.length > 40) continue
+    for (const index of occurrences) {
+      if (index < start - 3) matches.set(index, (matches.get(index) ?? 0) + 1)
+    }
+  }
+  for (const [index, count] of [...matches].sort((a, b) => b[1] - a[1] || b[0] - a[0])) {
+    if (count < 2 || selected.size === 3) break
+    const turn = turns[index]
+    if (turn.text.length + 100 > remaining) continue
+    selected.add(index)
+    remaining -= turn.text.length + 100
+  }
+  return [...selected].sort((a, b) => a - b).map(index => turns[index])
+}
+
+function conciseSummary(items) {
+  if (items.length <= summaryLimit) return items
+  const picked = new Set()
+  const ranked = items.map((item, index) => [index, summaryPriority[item.kind]])
+    .sort((a, b) => b[1] - a[1] || b[0] - a[0])
+  const important = ranked.filter(([, priority]) => priority >= 4).slice(0, 7)
+  for (const [index] of important) picked.add(index)
+  // Keep an overview across the hearing, even when several motions occurred close together.
+  const width = items.length / (summaryLimit - picked.size)
+  for (let start = 0; start < items.length && picked.size < summaryLimit; start += width) {
+    const choice = ranked.find(([index]) => index >= start && index < start + width && !picked.has(index))
+    if (choice) picked.add(choice[0])
+  }
+  for (const [index] of ranked) {
+    if (picked.size === summaryLimit) break
+    picked.add(index)
+  }
+  return items.filter((_, index) => picked.has(index))
 }
 
 function idsOf(value, byId, minimum, maximum) {
@@ -118,10 +182,13 @@ export async function analyzeHearing(body, complete) {
   const positions = new Map(input.turns.map((turn, index) => [turn.id, index]))
   const names = new Map([...labels].map(([speakerId, label]) => [label, speakerId]))
   const windows = slices(input.turns, labels)
+  const byTerm = input.tasks.includes("disagreements") && windows.length > 1 ? evidenceIndex(input.turns) : undefined
   const report = { summary: [], disagreements: [], rejected: 0 }
   for (const task of input.tasks) {
     const unique = new Map()
-    for (const turns of windows) {
+    for (const window of windows) {
+      const turns = task === "disagreements" && byTerm
+        ? [...earlierEvidence(window, input.turns, positions, byTerm), ...window] : window
       const raw = await complete(hearingMessages(turns, task, labels), task)
       const { items, rejected } = hearingItems(raw, turns, task)
       report.rejected += rejected
@@ -133,6 +200,7 @@ export async function analyzeHearing(body, complete) {
     }
     const field = task === "summary" ? "text" : "question"
     report[task] = [...unique.values()].sort((a, b) => positions.get(a.turnIds[0]) - positions.get(b.turnIds[0]))
+    if (task === "summary") report[task] = conciseSummary(report[task])
     for (const item of report[task]) {
       item[field] = item[field].replace(/Говорящий \d+/gu, label => names.get(label) ?? label)
     }
