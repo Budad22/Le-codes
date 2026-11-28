@@ -51,13 +51,16 @@ export function transcriptDraft(
       UIColumn(() => [caption(read().length
         ? "Нажмите на реплику, чтобы исправить или удалить её."
         : "Реплик нет.")]),
-    ).style({ px: 16, pt: 16, pb: 10, gap: 5 }),
+    ).style({ px: 16, pt: 16, pb: 10, gap: 5, $landscape: { pt: 5, pb: 5 } }),
     chat.node,
     UIColumn(
       UIColumn(() => error.value ? [caption(error.value)] : []),
       action("Применить", () => {
         if (!apply()) error.value = "Не удалось сохранить. Попробуйте ещё раз."
       }).style({ display: () => read().length ? "flex" : "none" }).named("apply-transcript-draft"),
-    ).style({ px: 16, pt: 8, pb: "comfort-bottom", gap: 4, borderTop: "1px solid " + ink.border }),
-  ).style({ flexGrow: 1, flexShrink: 1 }), back, "К аудио")
+    ).style({
+      px: 16, pt: 8, pb: "comfort-bottom", gap: 4, borderTop: "1px solid " + ink.border,
+      $landscape: { pt: 4, pb: "max(safe-bottom, 6px)" },
+    }),
+  ).style({ flexGrow: 1, flexShrink: 1, flexBasis: 0 }), back, "К аудио")
 }

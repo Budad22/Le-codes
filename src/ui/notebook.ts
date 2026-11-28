@@ -1,6 +1,13 @@
 const display = font("lora", { weights: [400, 600] })
 const body = font("golos-text", { weights: [400, 600] })
 
+const landscape = signal(device.width > device.height)
+const keyboardHeight = signal(app.keyboardHeight)
+device.addEventListener("resize", (width, height) => { landscape.value = width > height })
+app.addEventListener("keyboard", height => { keyboardHeight.value = height })
+
+export const landscapeKeyboard = computed(() => landscape.value && keyboardHeight.value > 0)
+
 export const ink = theme({
   bg: "#F4F1E9",
   surface: "#FCFAF4",
@@ -70,7 +77,7 @@ export function demoRow(label: string, click: () => void) {
 
 export function frame(content: UINodeChild, back?: () => void, backLabel = "Назад") {
   const header = UIRow(
-    logomark(37),
+    logomark(37).style({ $landscape: { width: 29, height: 29, borderRadius: 7 } }),
     UIText("СудПом").style({ fontFamily: display, fontWeight: 600, fontSize: 19,
       lineHeight: "1.12em", flexGrow: 1, flexShrink: 1, color: ink.onAccent }),
     back ? UIButton(UIText("‹ " + backLabel).style({ color: ink.onAccent, fontSize: 15, fontWeight: 600 }))
@@ -79,17 +86,21 @@ export function frame(content: UINodeChild, back?: () => void, backLabel = "На
   ).style({
     px: "comfort-x", pt: "comfort-top", pb: 11, minHeight: 58, gap: 10, alignItems: "center",
     bgColor: ink.text,
+    $landscape: { minHeight: 48, pt: "safe-top", pb: 0 },
   })
   const screen = UIScreen(UIColumn(header, content).style({
     width: "100%", maxWidth: 680, flexGrow: 1, flexShrink: 1,
-  })).style({ bgColor: ink.bg, alignItems: "center" })
+    $landscape: { maxWidth: 920 },
+  })).style({ bgColor: ink.bg, alignItems: "center", $landscape: { pl: "safe-left", pr: "safe-right" } })
   return back ? screen.onBackPressed(back) : screen
 }
 
 export function page(children: UINodeChild[], back?: () => void) {
   return frame(UIScrollable(
-    UIColumn(children).style({ gap: 16, px: "comfort-x", pt: 24, pb: "comfort-bottom" }),
-  ).style({ flexGrow: 1 }), back)
+    UIColumn(children).style({
+      gap: 16, px: "comfort-x", pt: 24, pb: "comfort-bottom", $landscape: { gap: 12, pt: 12 },
+    }),
+  ).style({ flexGrow: 1, flexShrink: 1, flexBasis: 0 }).named("page-content"), back)
 }
 
 export function homeIntro() {

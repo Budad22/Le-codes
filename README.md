@@ -47,14 +47,16 @@ python tests/engine/local-model/prepare_speech.py
 ## Диалог и вопросы
 
 - В «Примерах» три фрагмента реальных заседаний. Откройте диалог, чтобы посмотреть пересказ и вопросы со ссылками на реплики.
-- Создайте заседание внутри папки или добавьте её в несколько папок через меню «Ещё».
+- Создайте заседание внутри папки или добавьте его в несколько папок через меню «Ещё».
 - Правьте реплики, меняйте участника и выделяйте несколько реплик для одного вопроса.
 - В разделе «Вопросы» переключайтесь между «Уточнить» и «Решено». В протоколе нажмите на вопрос, чтобы перейти к исходной реплике. Если источников несколько, переключайтесь между ними кнопками «Реплика 1» и «Реплика 2».
 
 ## Проверки
 
 ```powershell
-npx --yes lecodes-cli@2.14.8 test tests/ui/meeting.flow.json tests/ui/folder-audio.flow.json tests/ui/selection.flow.json tests/ui/audio-protocol.flow.json tests/ui/audio-files.flow.json tests/ui/example-audio.flow.json tests/ui/rough-protocol.flow.json tests/ui/hearing-analysis.flow.json
+$flows = @(Get-ChildItem tests/ui -Filter '*.flow.json' | Select-Object -ExpandProperty FullName)
+npx --yes lecodes-cli@2.14.8 test @flows --width 320 --height 844 --safe-area '47,0,28,0'
+npx --yes lecodes-cli@2.14.8 test @flows --width 844 --height 320 --safe-area '0,44,21,44'
 node --test tests/engine/*.test.mjs
 ```
 

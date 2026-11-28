@@ -11,12 +11,15 @@ import { meetingTabs, messageSelection, openAnswer, questionCard, questionFilter
 import { action, caption, demoRow, frame, heading, ink, page, sectionTitle } from "./notebook"
 
 const journal = signal<Journal>({ entries: [], folders: [] })
-let readable = true
+let historyStatus: "ready" | "damaged" | "unavailable" = "ready"
 try {
-  journal.value = loadHistory()
+  const saved = loadHistory()
+  journal.value = saved.journal
+  if (saved.damaged) historyStatus = "damaged"
 } catch {
-  readable = false
+  historyStatus = "unavailable"
 }
+export const historyWritable = () => historyStatus === "ready"
 
 const folders = computed(() => {
   const { entries, folders } = journal.value
@@ -41,7 +44,7 @@ export const folderLabels = (names: string[]) => names.length ? names.map(folder
 type EditMeeting = (entry: Entry, showAudio?: boolean) => void
 
 function update(next: Journal) {
-  if (!readable) throw new Error("Не удалось прочитать историю. Записи не перезаписаны.")
+  if (!historyWritable()) throw new Error("История доступна только для чтения.")
   try {
     persistHistory(next)
   } catch {
@@ -183,22 +186,23 @@ export function chooseFolders(select?: (folders: string[]) => void, initial: str
 function showEntry(entry: Entry, edit: EditMeeting, startAt?: Question) {
   const fontSize = 13
   const current = computed(() => journal.value.entries.find(item => item.id === entry.id) ?? entry)
+  const more = signal(false)
   const selection = messageSelection(() => current.value.messages, (text, turnIds) => {
     const item = current.value
     let sequence = item.questions.length + 1
     while (item.questions.some(question => question.id === "linked-" + sequence)) sequence++
     saveMeeting({ ...item, questions: [...item.questions, { id: "linked-" + sequence, text, turnIds }] })
-  }, undefined, fontSize, ids => {
+  }, () => { more.value = false }, fontSize, ids => {
     const item = current.value
     const next = removeDialogueMessages(item.messages, item.questions, ids)
     try { saveMeeting({ ...item, ...next, summary: "", summaryVersion: undefined, revision: (item.revision ?? 1) + 1 }) }
     catch { return false }
     return true
   })
-  const answer = (question: Question) => editAnswer(entry.id, question)
-  const more = signal(false)
-  const chat = timeline(() => current.value, { startAt, selection, editQuestion: answer })
-  const tabs = meetingTabs(() => current.value.questions, chat.jump, answer)
+  const writable = historyWritable()
+  const answer = writable ? (question: Question) => editAnswer(entry.id, question) : undefined
+  const chat = timeline(() => current.value, { startAt, selection: writable ? selection : undefined, editQuestion: answer })
+  const tabs = meetingTabs(() => current.value.questions, chat.jump, answer, () => { more.value = false })
   const back = () => {
     if (selection.isActive()) selection.clear()
     else if (more.value) more.value = false
@@ -209,7 +213,7 @@ function showEntry(entry: Entry, edit: EditMeeting, startAt?: Question) {
   function openProtocol() {
     more.value = false
     const item = current.value
-    if (!item.summary && item.messages.length) {
+    if (historyWritable() && !item.summary && item.messages.length) {
       const analysis = analyzeHearingLocally(dialogueForReview(item.messages), item.revision ?? 1)
       let sequence = item.questions.length
       const nextId = () => {
@@ -219,11 +223,11 @@ function showEntry(entry: Entry, edit: EditMeeting, startAt?: Question) {
       }
       const questions = reconcileReviewQuestions(analysis, item.messages, item.questions, nextId)
       try { saveMeeting({ ...item, questions, summary: analysis.summary, summaryVersion: hearingSummaryVersion }) }
-      catch { toast("Не удалось сохранить протокол."); return }
+      catch { toast("Не удалось сохранить протокол.") }
     }
     Router.push(protocolScreen(() => current.value, answer, summary => {
       const latest = journal.value.entries.find(saved => saved.id === entry.id)
-      if (!latest) return
+      if (!latest || !historyWritable()) return
       try { saveMeeting({ ...latest, summary, summaryVersion: modelRecapVersion }) }
       catch { toast("Не удалось сохранить пересказ.") }
     }, questions => {
@@ -236,15 +240,25 @@ function showEntry(entry: Entry, edit: EditMeeting, startAt?: Question) {
 
   const toolbarButton = { flexGrow: 1, flexShrink: 0, px: 4 } as const
   return frame(UIColumn(
-    UIRow(
-      UIColumn(
-        UIText(() => current.value.title).style({ fontSize: 22, fontWeight: 600, lineClamp: 2 }),
-        UIText(() => entry.date + " · " + folderLabels(current.value.folders))
-          .style({ fontSize: 13, color: ink.textMuted, lineClamp: 1 }),
-      ).style({ flexGrow: 1, flexBasis: 0, gap: 4 }),
-      smallButton("Аудио", () => edit(current.value, true), undefined, fontSize).named("saved-audio"),
-    ).style({ px: 16, pt: 12, pb: 6, gap: 5, alignItems: "center" }),
-    tabs.bar.style({ display: () => selection.isActive() ? "none" : "flex" }),
+    UIColumn(
+      UIRow(
+        UIColumn(
+          UIText(() => current.value.title).style({
+            fontSize: 22, fontWeight: 600, lineClamp: 2, $landscape: { fontSize: 19, lineClamp: 1 },
+          }),
+          UIText(() => entry.date + " · " + folderLabels(current.value.folders))
+            .style({ fontSize: 13, color: ink.textMuted, lineClamp: 1 }),
+        ).style({ flexGrow: 1, flexBasis: 0, gap: 4, minWidth: 0 }),
+        writable ? smallButton("Аудио", () => edit(current.value, true), undefined, fontSize).named("saved-audio") : null,
+      ).style({
+        px: 16, pt: 12, pb: 6, gap: 5, alignItems: "center",
+        $landscape: { flexGrow: 2, flexBasis: 0, px: 0, py: 0, minWidth: 0 },
+      }),
+      tabs.bar.style({
+        display: () => selection.isActive() ? "none" : "flex",
+        $landscape: { flexGrow: 1, flexBasis: 0, px: 0, pb: 0 },
+      }),
+    ).style({ $landscape: { flexDirection: "row", px: 12, pt: 5, pb: 4, gap: 8 } }),
     selection.toolbar,
     tabs.body,
     chat.node.style({ display: () => tabs.visible() ? "none" : "flex" }),
@@ -271,17 +285,17 @@ function showEntry(entry: Entry, edit: EditMeeting, startAt?: Question) {
       border: "1px solid " + ink.border,
       display: () => more.value && !selection.isActive() && !tabs.visible() ? "flex" : "none" }),
     UIRow(
-      smallButton("Править", () => edit(current.value), undefined, fontSize)
-        .style(toolbarButton).named("edit-transcript"),
-      selection.button.style(toolbarButton),
+      writable ? smallButton("Править", () => edit(current.value), undefined, fontSize)
+        .style(toolbarButton).named("edit-transcript") : null,
+      writable ? selection.button.style(toolbarButton) : null,
       smallButton("Протокол", openProtocol, () => true, fontSize)
         .style(toolbarButton).named("saved-protocol"),
-      smallButton("Ещё", () => { more.value = !more.value }, () => more.value, fontSize)
-        .style(toolbarButton).named("saved-meeting-more"),
+      writable ? smallButton("Ещё", () => { more.value = !more.value }, () => more.value, fontSize)
+        .style(toolbarButton).named("saved-meeting-more") : null,
     ).style({ px: 8, pt: 7, pb: "comfort-bottom", gap: 4,
       display: () => selection.isActive() || tabs.visible() ? "none" : "flex",
-      borderTop: "1px solid " + ink.border }),
-  ).style({ flexGrow: 1, flexShrink: 1 }), back, startAt ? "К вопросам" : "Назад")
+      borderTop: "1px solid " + ink.border, $landscape: { pb: "max(safe-bottom, 6px)" } }),
+  ).style({ flexGrow: 1, flexShrink: 1, flexBasis: 0 }), back, startAt ? "К вопросам" : "Назад")
 }
 
 function showFolder(folder: string, edit: EditMeeting, create: (folder: string) => void) {
@@ -297,7 +311,7 @@ function showFolder(folder: string, edit: EditMeeting, create: (folder: string) 
   }
   return page([
     heading(folderLabel(folder)),
-    action("Новое заседание", () => create(folder)).named("new-meeting-in-folder"),
+    historyWritable() ? action("Новое заседание", () => create(folder)).named("new-meeting-in-folder") : null,
     UIColumn(() => {
       const group = folders.value.get(folder) ?? []
       return [
@@ -308,7 +322,7 @@ function showFolder(folder: string, edit: EditMeeting, create: (folder: string) 
         ).named("folder-entry")) : [caption("В этой папке пока нет заседаний.")]),
       ]
     }).style({ gap: 8 }),
-    folder ? deleteButton("Удалить папку", () => {
+    folder && historyWritable() ? deleteButton("Удалить папку", () => {
       const hasMeetings = Boolean(folders.value.get(folder)?.length)
       confirmDeletion(
         "Удалить папку?",
@@ -331,7 +345,8 @@ function showOpenQuestions(edit: EditMeeting, folder?: string) {
       return questions.length ? [UIColumn(
         folder === undefined ? sectionTitle(folderLabel(key)) : null,
         ...questions.map(({ entry, question }) => questionCard(
-          question, () => Router.push(showEntry(entry, edit, question)), () => editAnswer(entry.id, question), {
+          question, () => Router.push(showEntry(entry, edit, question)),
+          historyWritable() ? () => editAnswer(entry.id, question) : undefined, {
             context: entry.title,
             sourceName: open ? "open-question-entry" : "solved-question-entry",
             editName: open ? "answer-open-question" : "answer-solved-question",
@@ -339,7 +354,7 @@ function showOpenQuestions(edit: EditMeeting, folder?: string) {
         )),
       ).style({ gap: 12 })] : []
     })
-    return sections.length ? sections : [caption(readable
+    return sections.length ? sections : [caption(historyStatus !== "unavailable"
       ? (open ? "Открытых вопросов нет." : "Решённых вопросов нет.")
       : "Не удалось открыть историю заседаний.")]
   }).style({ gap: 16, px: "comfort-x", pt: 12, pb: "comfort-bottom" })
@@ -359,11 +374,12 @@ export function journalSections(edit: EditMeeting, create: (folder: string) => v
       () => Router.push(showOpenQuestions(edit)),
     ).named("open-questions")]),
     sectionTitle("Папки"),
-    demoRow("Новая папка", () => chooseFolders()).named("new-folder"),
-    UIColumn(() => readable ? [...folders.value].map(([folder, group], index) => journalRow(
+    historyWritable() ? demoRow("Новая папка", () => chooseFolders()).named("new-folder") : caption(
+      historyStatus === "damaged" ? "Часть записей повреждена. Доступные заседания можно открыть для чтения."
+        : "Не удалось открыть локальную историю.",
+    ),
+    UIColumn(() => historyStatus !== "unavailable" ? [...folders.value].map(([folder, group], index) => journalRow(
       folderLabel(folder), "Заседаний: " + group.length, () => Router.push(showFolder(folder, edit, create)),
-    ).named(folder ? "journal-folder-" + index : "unfiled-folder")) : [caption(
-      "Не удалось открыть локальную историю.",
-    )]).style({ gap: 8 }),
+    ).named(folder ? "journal-folder-" + index : "unfiled-folder")) : []).style({ gap: 8 }),
   ]
 }

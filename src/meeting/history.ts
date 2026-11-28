@@ -96,19 +96,32 @@ function readEntry(value: unknown): Entry {
   return { ...base, messages: value.messages, questions: value.questions }
 }
 
-export function loadHistory(): Journal {
-  const raw = localStorage.getItem(key)
-  if (raw === null) return { entries: [], folders: [] }
+export function decodeHistory(raw: string | null): { journal: Journal; damaged: boolean } {
+  if (raw === null) return { journal: { entries: [], folders: [] }, damaged: false }
   const saved = JSON.parse(raw)
   if (saved?.schemaVersion !== 1 || !Array.isArray(saved.entries)
     || (saved.folders !== undefined && (!Array.isArray(saved.folders) || !saved.folders.every(text)))) {
     throw new Error("Invalid history")
   }
-  const entries = (saved.entries as unknown[]).map(readEntry)
+  const entries: Entry[] = []
+  const ids = new Set<string>()
   const folders = new Set<string>(saved.folders ?? [])
-  for (const entry of entries) for (const folder of entry.folders) folders.add(folder)
+  let damaged = false
+  for (const item of saved.entries as unknown[]) {
+    try {
+      const entry = readEntry(item)
+      if (ids.has(entry.id)) { damaged = true; continue }
+      ids.add(entry.id)
+      entries.push(entry)
+      for (const folder of entry.folders) folders.add(folder)
+    } catch { damaged = true }
+  }
   folders.delete("")
-  return { entries, folders: [...folders] }
+  return { journal: { entries, folders: [...folders] }, damaged }
+}
+
+export function loadHistory() {
+  return decodeHistory(localStorage.getItem(key))
 }
 
 export function persistHistory(journal: Journal): void {

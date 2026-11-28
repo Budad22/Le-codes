@@ -46,6 +46,7 @@
     { "tap": "filter-solved", "expect": { "text": "Учитывались аккаунты одного человека" } },
     { "tap": "solved-question-source", "expect": { "text": "Это с вас троих" } },
     { "tap": "edit-transcript", "expect": { "text": "Правка заседания" } },
+    { "scroll": "dialogue", "by": -475 },
     { "tap": "message-example-0-6" },
     { "type": "edit-message-text", "text": "Сумма пополнений менялась каждый день." },
     { "type": "edit-message-question", "text": "Как сверить сумму пополнений?" },

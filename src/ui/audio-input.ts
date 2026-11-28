@@ -45,7 +45,7 @@ export function audioInput(
   meetingId: string,
   ensureMeeting: () => boolean,
   legacyName: () => string | undefined,
-  removeLegacy: () => void,
+  removeLegacy: () => boolean,
   example: ExampleAttachment,
   onDictated: (turns: readonly Turn[]) => void,
   openDraft: () => void,

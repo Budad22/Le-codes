@@ -12,7 +12,7 @@ export type ExampleAttachment = {
 }
 
 export function audioFiles(meetingId: string, ensureMeeting: () => boolean,
-  legacyName: () => string | undefined, removeLegacy: () => void, example: ExampleAttachment) {
+  legacyName: () => string | undefined, removeLegacy: () => boolean, example: ExampleAttachment) {
   const attachments = signal<AttachedAudio[]>([])
   const items = computed<AudioItem[]>(() => {
     const recording = example.read()
@@ -22,10 +22,16 @@ export function audioFiles(meetingId: string, ensureMeeting: () => boolean,
   const error = signal("")
   const playing = signal("")
   let player: AudioPlayer | undefined
+  let readVersion = 0
 
   async function refresh() {
-    try { attachments.value = await listAudioFiles(meetingId) }
-    catch { error.value = "Не удалось открыть список файлов." }
+    const version = ++readVersion
+    try {
+      const items = await listAudioFiles(meetingId)
+      if (readVersion === version) attachments.value = items
+    } catch {
+      if (readVersion === version) error.value = "Не удалось открыть список файлов."
+    }
   }
 
   async function pick() {
@@ -38,13 +44,18 @@ export function audioFiles(meetingId: string, ensureMeeting: () => boolean,
       const usable = picked.filter(file => file.size > 0)
       if (usable.length !== picked.length) error.value = "Пустые файлы пропущены."
       if (!usable.length) return
-      if (!ensureMeeting()) throw new Error("save_failed")
+      const added: AttachedAudio[] = []
       for (const file of usable) {
         try {
-          const attachment = await attachAudioFile(meetingId, file)
-          attachments.value = [...attachments.value, attachment]
+          added.push(await attachAudioFile(meetingId, file))
         } catch { error.value = "Не удалось прикрепить «" + file.name + "»." }
       }
+      if (!added.length) return
+      if (!ensureMeeting()) {
+        await Promise.allSettled(added.map(attachment => detachAudioFile(meetingId, attachment)))
+        throw new Error("save_failed")
+      }
+      await refresh()
     } catch { error.value = "Не удалось прикрепить файлы." }
     finally { busy.value = false }
   }
@@ -82,7 +93,7 @@ export function audioFiles(meetingId: string, ensureMeeting: () => boolean,
         if (!example.detach()) error.value = "Не удалось открепить файл."
       } else {
         await detachAudioFile(meetingId, attachment)
-        attachments.value = attachments.value.filter(item => item.key !== attachment.key)
+        await refresh()
       }
     } catch { error.value = "Не удалось открепить файл." }
     finally { busy.value = false }
@@ -103,7 +114,9 @@ export function audioFiles(meetingId: string, ensureMeeting: () => boolean,
       const old = legacyName()
       return old ? [
         caption("Копия файла «" + old + "» недоступна."),
-        smallButton("Убрать", removeLegacy).style({ alignSelf: "flex-start" }).named("forget-legacy-audio"),
+        smallButton("Убрать", () => {
+          if (!removeLegacy()) error.value = "Не удалось открепить файл."
+        }).style({ alignSelf: "flex-start" }).named("forget-legacy-audio"),
       ] : []
     }),
     UIColumn(() => error.value ? [caption(error.value)] : []),

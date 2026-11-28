@@ -7,7 +7,7 @@ export const speakerName = (speaker: Speaker | null, names?: [string, string]) =
 
 export function smallButton(label: string | (() => string), click: () => void, active?: () => boolean,
   fontSize = 14) {
-  return UIButton(UIText(label).style({ fontSize, fontWeight: 600, textWrap: "nowrap",
+  return UIButton(UIText(label).style({ fontSize, fontWeight: 600, textWrap: "nowrap", lineClamp: 1, flexShrink: 1,
     color: active ? () => active() ? ink.accent : ink.text : ink.text }))
     .style({
       minHeight: 44, minWidth: 44, px: 10, py: 4, borderRadius: 10,
@@ -91,7 +91,7 @@ export function questionFilter() {
 }
 
 export function meetingTabs(read: () => Question[], jump: (question: Question) => void,
-  answer: (question: Question) => void, onOpen?: () => void) {
+  answer?: (question: Question) => void, onOpen?: () => void) {
   const visible = signal(false)
   const filter = questionFilter()
   function open() {
@@ -106,7 +106,7 @@ export function meetingTabs(read: () => Question[], jump: (question: Question) =
     const open = filter.isOpen()
     const items = read().filter(question => isOpenQuestion(question) === open)
     return items.length ? items.map(question => questionCard(
-      question, () => showSource(question), () => answer(question), {
+      question, () => showSource(question), answer ? () => answer(question) : undefined, {
         sourceName: open ? "open-question-source" : "solved-question-source",
         editName: open ? "answer-open-question" : "answer-solved-question",
       },
@@ -123,9 +123,9 @@ export function meetingTabs(read: () => Question[], jump: (question: Question) =
     ).style({ px: 16, pb: 5, gap: 6 }),
     body: UIColumn(
       filter.bar.style({ mx: 16 }),
-      UIScrollable(list).style({ flexGrow: 1 }),
+      UIScrollable(list).style({ flexGrow: 1, flexShrink: 1, flexBasis: 0 }),
     )
-      .style({ flexGrow: 1, flexShrink: 1, display: () => visible.value ? "flex" : "none" }),
+      .style({ flexGrow: 1, flexShrink: 1, flexBasis: 0, display: () => visible.value ? "flex" : "none" }),
   }
 }
 
