@@ -380,7 +380,7 @@ class Transcriber:
                 num_threads=threads,
             ),
             embedding=self.embedding_config,
-            clustering=sherpa_onnx.FastClusteringConfig(num_clusters=2),
+            clustering=sherpa_onnx.FastClusteringConfig(num_clusters=-1, threshold=0.5),
             min_duration_on=0.15, min_duration_off=0.25,
         )
         if not config.validate():
