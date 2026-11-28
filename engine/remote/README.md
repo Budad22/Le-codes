@@ -1,6 +1,25 @@
-# Сервер поиска расхождений
+# Сервер анализа судебного заседания
 
-Модель получает текст с номерами реплик и двумя метками говорящих. Звук, имена из журнала и таймкоды остаются в приложении. Для запуска нужны Node.js 22 или новее, Python 3.12 с CUDA, PyTorch, Transformers, PEFT, Accelerate и bitsandbytes, а также локальные четырёхбитные веса Qwen3‑8B и адаптер.
+Судебный анализ получает хронологию реплик нескольких участников. Звук, отображаемые имена говорящих и таймкоды остаются в приложении. API запускается на Node.js 22 или новее.
+
+## Запуск с весами судебного пилота
+
+В PowerShell запустите llama.cpp с Qwen3‑4B‑Instruct‑2507 IQ4_XS. `$hearingWeights` указывает на первый файл исходных весов `meeting-iq4-00001-of-00005.gguf`. Все пять частей должны быть в одном каталоге.
+
+```powershell
+llama-server -m $hearingWeights --host 127.0.0.1 --port 18081 -c 8192 --parallel 1 -ngl 99
+```
+
+В отдельном окне задайте адрес судебной модели и включите перепроверку. Затем запустите Node.js с параметрами HTTPS ниже.
+
+```powershell
+$env:HEARING_DISAGREEMENTS_UPSTREAM = 'http://127.0.0.1:18081'
+$env:HEARING_VERIFY_DISAGREEMENTS = '1'
+```
+
+## Совместимость с ранними сборками
+
+Qwen3‑8B с адаптером обслуживает маршрут ранних сборок. Для запуска этой модели нужны Python 3.12 с CUDA, PyTorch, Transformers, PEFT, Accelerate, bitsandbytes и локальные четырёхбитные веса.
 
 В первом окне PowerShell из корня репозитория запустите модель. `$meetingPython` указывает на Python с указанными пакетами, `$meetingBase` и `$meetingAdapter` на каталоги весов.
 
@@ -10,13 +29,20 @@
 
 `--host-embedding` оставляет замороженную таблицу входных слов на CPU. Этот режим использован на RTX 3060 Ti с 8 ГБ. Он ожидает один файл `model.safetensors` с входными весами Qwen3.
 
-Во втором окне подготовьте API. Укажите Tailscale IPv4 Windows-сервера, сертификат с этим IPv4 в SAN и соответствующий закрытый ключ. Ключ API хранится отдельно в текстовом файле. Для нового ключа можно использовать `python -c "import secrets; print(secrets.token_urlsafe(36))"`.
+Для одновременной поддержки ранних сборок добавьте настройки прежней модели в окно Node.js до запуска API.
 
 ```powershell
 $env:MEETING_UPSTREAM = 'http://127.0.0.1:18080'
+$env:MEETING_ADAPTERS = '{"select":0}'
+```
+
+## Запуск API с HTTPS
+
+Укажите Tailscale IPv4 Windows-сервера, сертификат с этим IPv4 в SAN и соответствующий закрытый ключ. Ключ API хранится отдельно в текстовом файле. Для нового ключа можно использовать `python -c "import secrets; print(secrets.token_urlsafe(36))"`.
+
+```powershell
 $env:MEETING_API_BIND = $meetingTailnetIp
 $env:MEETING_API_PORT = '8443'
-$env:MEETING_ADAPTERS = '{"select":0}'
 $env:MEETING_TLS_CERT = $meetingCertificate
 $env:MEETING_TLS_KEY = $meetingPrivateKey
 $env:MEETING_API_TOKEN = (Get-Content $meetingApiTokenFile -Raw).Trim()
