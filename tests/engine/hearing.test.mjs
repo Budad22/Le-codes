@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { analyzeHearing, hearingInput } from "../../engine/hearing/analysis.mjs"
+import { analyzeHearing, extractHearingSummary, hearingInput } from "../../engine/hearing/analysis.mjs"
 import { hearingInference, meetingServer } from "../../engine/remote/meeting-server.mjs"
 import { questionsForReview } from "./local-model/web/meeting-questions.mjs"
 
@@ -41,6 +41,35 @@ test("one hearing recap and a question to a single person with two separate cite
 test("hearing input rejects duplicate turn IDs and unknown requested tasks", () => {
   assert.throws(() => hearingInput({ turns: [turns[0], turns[0]] }), /номера/u)
   assert.throws(() => hearingInput({ turns, tasks: ["question"] }), /summary/u)
+})
+
+test("quoted proposals and pure questions cannot become rulings or disagreement evidence", async () => {
+  const report = await analyzeHearing({ turns: [
+    { id: 1, speakerId: "Сторона", role: "ответчик", text: "Прошу отложить заседание." },
+    { id: 2, speakerId: "Судья", role: "судья", text: "Вы просите отложить заседание?" },
+    { id: 3, speakerId: "Свидетель", role: "свидетель", text: "Я приехал утром." },
+  ] }, async (_messages, task) => task === "summary" ? {
+    summary: [{ kind: "ход заседания", turnIds: [1, 2], text: "Суд отложил заседание." }],
+  } : {
+    disagreements: [{ turnIds: [2, 3], askTurnIds: [3], question: "Когда вы приехали?" }],
+  })
+  assert.equal(report.rejected, 2)
+  assert.deepEqual(report.summary, [])
+  assert.deepEqual(report.disagreements, [])
+})
+
+test("the offline hearing recap attributes requests and confirmed orders to their source", () => {
+  const recap = extractHearingSummary([
+    { id: 1, speakerId: "Защитник", role: "защитник", text: "Прошу отложить заседание." },
+    { id: 2, speakerId: "Судья", role: "судья", text: "Вы просите отложить заседание?" },
+    { id: 3, speakerId: "Судья", role: "судья", text: "Суд постановил отказать в отложении." },
+    { id: 4, speakerId: "Второй голос", text: "Продолжение следует..." },
+    { id: 5, speakerId: "Судья", role: "судья", text: "В протоколе указано, что другой суд решил этот вопрос." },
+  ], 3)
+  assert.deepEqual(recap.summary.map(item => [item.kind, item.turnIds[0]]), [
+    ["ходатайство", 1], ["решение суда", 3], ["объяснения", 5],
+  ])
+  assert.equal(recap.revision, 3)
 })
 
 test("a long hearing keeps a short timeline and can revisit an earlier topic", async () => {

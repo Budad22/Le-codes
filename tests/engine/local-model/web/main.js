@@ -8,8 +8,7 @@ import { openNativeMeeting } from "./native-meeting.js"
 import { analyzeRemotely, loadRemoteMeeting } from "./remote-meeting.js"
 import { storeOffline } from "./offline-cache.js"
 import { connectRecording, speechWeightBytes } from "./recording.js"
-import { extractSummary } from "../../../../engine/expectations/summary.mjs"
-import { analyzeHearing } from "../../../../engine/hearing/analysis.mjs"
+import { analyzeHearing, extractHearingSummary } from "../../../../engine/hearing/analysis.mjs"
 
 const modelUrl = "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q4_0.gguf"
 const modelBytes = 428730208
@@ -370,7 +369,7 @@ document.querySelector("form").addEventListener("submit", async (event) => {
         })
       }
       if (wantSummary) {
-        const report = model ? await analyzeHearing({ turns, tasks: ["summary"] }, complete) : extractSummary(turns, revision)
+        const report = model ? await analyzeHearing({ turns, tasks: ["summary"] }, complete) : extractHearingSummary(turns, revision)
         hearingSummary = { summary: report.summary, revision }
         const lines = report.summary.map(item => `${item.text} [${item.turnIds.join(", ")}]`)
         result.textContent = ["Краткое изложение заседания", ...(lines.length ? lines : ["В тексте не выделено"])].join("\n")

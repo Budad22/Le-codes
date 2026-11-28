@@ -4,6 +4,7 @@ const kinds = new Set(["объяснения", "показания", "ходат
 const roles = new Set(["судья", "секретарь", "истец", "ответчик", "третье лицо", "представитель",
   "свидетель", "эксперт", "специалист", "переводчик", "прокурор", "подсудимый", "защитник", "потерпевший"])
 const tasks = new Set(Object.keys(prompts))
+const sentenceSegmenter = new Intl.Segmenter("ru", { granularity: "sentence" })
 const summaryLimit = 14
 const summaryPriority = { "решение суда": 5, "ходатайство": 4, "ход заседания": 3,
   "доказательство": 2, "показания": 2, "объяснения": 1 }
@@ -121,6 +122,31 @@ function conciseSummary(items) {
   return items.filter((_, index) => picked.has(index))
 }
 
+export function extractHearingSummary(turns, revision) {
+  const { turns: source } = hearingInput({ turns, tasks: ["summary"] })
+  const noise = /^(?:субтитры (?:создавал|сделал)|продолжение следует|аудиозапись прервана)/iu
+  const ruling = /^суд\s+(?:на месте\s+)?(?:постановил|определил|решил|отказывает|удовлетворяет|приобщает|не\s+возражает)/iu
+  const procedure = /(?:судебное заседание|суд\s+(?:объяв|исслед|заслуш|оглас|удаля|приступ)|перерыв|совещательн|следующ[а-яё]+ заседани)/iu
+  const motion = /(?:прошу|ходатайству[юе]|заявляю ходатайство|поступило ходатайство)/iu
+  const evidence = /(?:огласил[аи]?|приобщ|исследован|обозрева|письменн[а-яё]+ доказательств)/iu
+  const items = []
+  const seen = new Set()
+  for (const turn of source) {
+    const sentences = [...sentenceSegmenter.segment(turn.text)].map(({ segment }) => segment.trim())
+      .filter(text => /\p{L}/u.test(text) && !text.endsWith("?") && !noise.test(text))
+    const text = sentences.join(" ")
+    if (!text || text.length < 12) continue
+    const kind = turn.role === "судья" && sentences.some(sentence => ruling.test(sentence)) ? "решение суда" :
+      turn.role !== "судья" && motion.test(text) ? "ходатайство" : evidence.test(text) ? "доказательство" :
+      procedure.test(text) ? "ход заседания" : turn.role === "свидетель" ? "показания" : "объяснения"
+    const key = `${turn.speakerId}\n${text.toLocaleLowerCase("ru")}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    items.push({ kind, text: `${turn.speakerId} — «${text}»`, turnIds: [turn.id] })
+  }
+  return { revision, summary: conciseSummary(items) }
+}
+
 function idsOf(value, byId, minimum, maximum) {
   return Array.isArray(value) && value.length >= minimum && value.length <= maximum &&
     new Set(value).size === value.length && value.every(id => byId.has(id)) ? value : undefined
@@ -141,14 +167,22 @@ function suggestedSummary(item, byId) {
   if (!ids || !kinds.has(item.kind)) return undefined
   const sources = ids.map(id => byId.get(id))
   if (!groundedText(item.text, sources)) return undefined
-  if (item.kind === "решение суда" && !sources.some(source => source.role === "судья")) return undefined
+  const reportsDecision = /^(?:суд|председательствующий)\s+(?:постановил|определил|решил|удовлетворил|отказал|назначил|отложил|приобщил)/iu
+  if ((item.kind === "решение суда" || reportsDecision.test(item.text.trim())) &&
+      !sources.some(source => source.role === "судья" && !questionOnly(source.text))) return undefined
   return { kind: item.kind, text: item.text.trim(), turnIds: ids }
+}
+
+function questionOnly(text) {
+  return text.trimEnd().endsWith("?") &&
+    [...sentenceSegmenter.segment(text)].every(({ segment }) => segment.trimEnd().endsWith("?"))
 }
 
 function suggestedQuestion(item, byId) {
   const ids = idsOf(item?.turnIds, byId, 2, 2)
   if (!ids) return undefined
   const sources = ids.map(id => byId.get(id))
+  if (sources.some(source => questionOnly(source.text))) return undefined
   const requested = idsOf(item.askTurnIds, new Map(sources.map(turn => [turn.id, turn])), 1, 2)
   if (!requested || !groundedText(item.question, sources) || !/^[^?\r\n]+\?$/u.test(item.question.trim())) return undefined
   const targetIds = new Set()

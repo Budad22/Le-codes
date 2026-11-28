@@ -1,5 +1,5 @@
 import { summarize } from "../../../../engine/expectations/meeting.mjs"
-import { extractSummary } from "../../../../engine/expectations/summary.mjs"
+import { extractHearingSummary } from "../../../../engine/hearing/analysis.mjs"
 
 export function timestamp(ms) {
   const seconds = Math.floor(ms / 1000)
@@ -9,7 +9,8 @@ export function timestamp(ms) {
 export function meetingText(turns, revision, assessment, hearingSummary) {
   const review = Array.isArray(assessment?.questions)
   const legacy = assessment && !review ? summarize(turns, revision, assessment) : undefined
-  const report = hearingSummary?.revision === revision ? hearingSummary : legacy ?? extractSummary(turns, revision)
+  const report = hearingSummary?.revision === revision ? hearingSummary :
+    legacy ?? (turns.length ? extractHearingSummary(turns, revision) : { summary: [] })
   const lines = ["Расшифровка заседания"]
   function turnLine(turn) {
     const time = turn.startMs != null ? timestamp(turn.startMs) + "–" + timestamp(turn.endMs) + " " : ""
