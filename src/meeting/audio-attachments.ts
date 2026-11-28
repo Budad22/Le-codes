@@ -1,4 +1,6 @@
-export type AudioAttachment = { file: File; transcribed: boolean }
+import type { Message } from "./dialogue"
+
+export type AudioAttachment = { file: File; transcribed: boolean; draft?: Message[] }
 
 const attachments = new Map<string, AudioAttachment>()
 

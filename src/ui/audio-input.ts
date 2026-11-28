@@ -5,6 +5,8 @@ import { contestTranscribe } from "../meeting/contest-asr"
 import { readTranscriptionConnection, serverTranscriber } from "../meeting/transcription"
 import type { TranscriptionConnection } from "../meeting/transcription"
 import { readAudioAttachment, setAudioAttachment } from "../meeting/audio-attachments"
+import { dialogueFromAudio } from "../meeting/dialogue"
+import type { Message } from "../meeting/dialogue"
 import { openTranscriptionSettings } from "./transcription-settings"
 
 const devSpeechApproved = signal(false)
@@ -24,7 +26,6 @@ const transcriptionErrors: Record<string, string> = {
   server_busy: "Сервер уже расшифровывает запись. Повторите чуть позже.",
   unauthorized: "Сервер не принял ключ. Проверьте подключение.",
   server_unavailable: "Сервер недоступен. Повторите позже.",
-  save_failed: "Не удалось сохранить реплики. Файл можно расшифровать снова.",
 }
 
 function message(cause: unknown) {
@@ -39,9 +40,9 @@ export function audioInput(
   meetingId: string,
   savedAudioName: () => string | undefined,
   onAttach: (name?: string) => void,
-  fill: (turns: readonly Turn[], recorded: boolean) => void,
+  onDictated: (turns: readonly Turn[]) => void,
+  openDraft: () => void,
   localTranscribe?: TranscribeAudioFile,
-  onTranscriptReady?: () => void,
 ) {
   const mobile = device.platform === "android" || device.platform === "ios"
   const canRecord = AudioRecorder.supported
@@ -51,6 +52,7 @@ export function audioInput(
   const existing = readAudioAttachment(meetingId)
   const audio = signal<File | null>(existing?.file ?? null)
   const transcribed = signal(existing?.transcribed ?? false)
+  const draft = signal<Message[]>(existing?.draft ?? [])
   const playing = signal(false)
   let player: AudioPlayer | undefined
   let recorder: AudioRecorder | undefined
@@ -84,6 +86,7 @@ export function audioInput(
   function attach(file?: File) {
     audio.value = file ?? null
     transcribed.value = false
+    draft.value = []
     setAudioAttachment(meetingId, file ? { file, transcribed: false } : undefined)
     onAttach(file?.name)
   }
@@ -97,11 +100,28 @@ export function audioInput(
     openTranscriptionSettings(connection.value, value => {
       connection.value = value
       preferServer.value = !!value
-      if (value && audio.value && !transcribed.value) resumePending = true
+      if (value && audio.value && !transcribed.value && !draft.value.length) resumePending = true
     })
   }
 
-  async function applyTranscript(file: File, operation: number) {
+  function updateDraft(next: Message[]) {
+    const file = audio.value
+    if (!file || transcribed.value) return
+    draft.value = next
+    setAudioAttachment(meetingId, { file, transcribed: false, draft: next })
+  }
+
+  function applyDraft(save: (messages: readonly Message[]) => boolean) {
+    const file = audio.value
+    if (!file || !draft.value.length || !save(draft.value)) return false
+    transcribed.value = true
+    draft.value = []
+    status.value = ""
+    setAudioAttachment(meetingId, { file, transcribed: true })
+    return true
+  }
+
+  async function prepareTranscript(file: File, operation: number) {
     const server = connection.value
     const transcribe = localTranscribe ?? (server && useServer() ? serverTranscriber(server)
       : devSpeech() ? engine.transcribe : contestTranscribe)
@@ -122,18 +142,9 @@ export function audioInput(
         status.value = "Речь в этой записи не распознана."
         return
       }
-      fill(turns, true)
-      transcribed.value = true
-      setAudioAttachment(meetingId, { file, transcribed: true })
-      const speakers = new Set(turns.map(turn => turn.speakerId))
-      if (turns.some(turn => !turn.speakerId)) {
-        status.value = "Расшифровка добавлена. У некоторых реплик нет автора."
-      } else if (speakers.size === 1) {
-        status.value = "Расшифровка добавлена. Найден один голос. Проверьте авторов."
-      } else {
-        status.value = "Расшифровка добавлена. Проверьте участников."
-      }
-      if (onTranscriptReady) setTimeout(() => { if (operation === version) onTranscriptReady() }, 0)
+      updateDraft(dialogueFromAudio(turns).map((message, index) => ({ ...message, id: "draft-" + index })))
+      status.value = ""
+      setTimeout(() => { if (operation === version) openDraft() }, 0)
     } catch (cause) {
       if (operation === version) {
         const code = cause instanceof Error ? cause.message : ""
@@ -192,7 +203,7 @@ export function audioInput(
       }
       attach(result.file)
       status.value = "Запись готова."
-      await applyTranscript(result.file, operation)
+      await prepareTranscript(result.file, operation)
     } catch (cause) {
       if (operation === version) status.value = message(cause)
     } finally {
@@ -218,7 +229,7 @@ export function audioInput(
       }
       attach(picked)
       status.value = "Аудиофайл выбран."
-      await applyTranscript(picked, operation)
+      await prepareTranscript(picked, operation)
     } catch {
       if (operation === version) status.value = "Не удалось открыть аудиофайл."
     } finally {
@@ -228,12 +239,12 @@ export function audioInput(
 
   async function analyzeAudio() {
     const file = audio.value
-    if (!file || transcribed.value || state.value !== "idle") return
+    if (!file || transcribed.value || draft.value.length || state.value !== "idle") return
     const operation = ++version
     stopPlayback()
     state.value = "busy"
     try {
-      await applyTranscript(file, operation)
+      await prepareTranscript(file, operation)
     } finally {
       if (operation === version) state.value = "idle"
     }
@@ -279,7 +290,7 @@ export function audioInput(
       partial = ""
       const turn = { id: "spoken-" + recognized.length, text }
       recognized.push(turn)
-      fill([turn], false)
+      onDictated([turn])
       status.value = "Слушаем…"
     })
     current.addEventListener("error", code => {
@@ -293,7 +304,7 @@ export function audioInput(
         ? { id: "spoken-" + recognized.length, text: partial } : undefined
       if (last) recognized.push(last)
       if (recognized.length) {
-        if (last) fill([last], false)
+        if (last) onDictated([last])
         status.value = ""
       } else if (status.value === "Слушаем…" || status.value === "Завершаем…") {
         status.value = message("noSpeech")
@@ -359,8 +370,9 @@ export function audioInput(
           demoRow(file ? "Заменить аудиофайл" : "Выбрать аудиофайл", () => { void pickFile() }).named("import-audio"),
           file ? caption(file.name) : savedAudioName() ? caption("Снова выберите «" + savedAudioName() + "», чтобы открыть запись.") : null,
           file ? demoRow(playing.value ? "Остановить" : "Прослушать", () => play(file)) : null,
-          file && !transcribed.value
-            ? demoRow("Расшифровать", () => { void analyzeAudio() }).named("retry-transcription") : null,
+          draft.value.length ? action("Открыть черновик", openDraft).named("open-transcript-draft")
+            : file && !transcribed.value
+              ? demoRow("Расшифровать", () => { void analyzeAudio() }).named("retry-transcription") : null,
           file && transcribed.value ? caption("Текст добавлен к репликам.") : null,
           file || savedAudioName() ? demoRow("Открепить аудиофайл", disconnectAttachment).named("discard-draft-audio") : null,
         ]
@@ -371,6 +383,7 @@ export function audioInput(
 
   return {
     createView, settings, usesServer: useServer, close: cancel, suspend: cancel,
+    draft: () => draft.value, updateDraft, applyDraft,
     resume: () => {
       if (!resumePending || !useServer()) return
       resumePending = false

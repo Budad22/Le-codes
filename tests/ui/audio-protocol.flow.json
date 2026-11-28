@@ -1,5 +1,5 @@
 {
-  "name": "Keep an attached recording and transcribe it after connecting a server from More",
+  "name": "Review a fresh audio draft, edit the speakers and apply it to the protocol",
   "fixtures": {
     "https://asr.example.test/v1/transcriptions/cccccccccccccccccccccccccccccccc": {
       "status": 200,
@@ -103,16 +103,31 @@
     },
     {
       "expect": {
-        "text": "Краткий протокол"
+        "text": "Черновик расшифровки"
       },
       "tap": "open-audio-input",
       "timeout": 10000
     },
-    {
-      "expect": {
-        "text": "Подрядчик подписал акт в 18:40."
-      }
-    },
+    { "expect": { "text": "Участник 1" } },
+    { "expect": { "text": "Участник 2" } },
+    { "tap": "message-draft-0", "expect": { "text": "Правка реплики" } },
+    { "type": "draft-message-text", "text": " Эту правку нужно отбросить." },
+    { "tap": "save-draft-message", "expect": { "text": "Эту правку нужно отбросить." } },
+    { "tap": "screen-back", "expect": { "text": "Открыть черновик" } },
+    { "tap": "open-transcript-draft", "expect": { "text": "Эту правку нужно отбросить." } },
+    { "tap": "screen-back" },
+    { "tap": "audio-to-turns", "expect": { "text": "Открыть пример", "notText": "Эту правку нужно отбросить." } },
+    { "tap": "open-audio-input", "expect": { "text": "Открыть черновик" } },
+    { "pick": "../../assets/examples/witness-motion.mp3", "tap": "import-audio",
+      "expect": { "text": "Подрядчик подписал акт в 18:40.", "notText": "Эту правку нужно отбросить." }, "timeout": 10000 },
+    { "tap": "message-draft-2", "expect": { "text": "Правка реплики" } },
+    { "tap": "draft-speaker-1" },
+    { "tap": "save-draft-message" },
+    { "tap": "message-draft-0", "expect": { "text": "Правка реплики" } },
+    { "type": "draft-message-text", "text": "Подрядчик подписал акт в 18:40. По журналу." },
+    { "tap": "save-draft-message", "expect": { "text": "По журналу." } },
+    { "tap": "apply-transcript-draft", "expect": { "text": "Краткий протокол" } },
+    { "expect": { "text": "По журналу." } },
     {
       "expect": {
         "text": "Какое время подтверждает источник?"
@@ -126,7 +141,7 @@
     },
     {
       "expect": {
-        "text": "Подрядчик подписал акт в 18:40."
+        "text": "По журналу."
       }
     },
     {

@@ -6,6 +6,7 @@ import type { Message, Question, Speaker } from "./src/meeting/dialogue"
 import type { Analysis, MeetingProcessing } from "./src/contracts/meeting-engine"
 import type { Entry } from "./src/meeting/history"
 import { audioInput } from "./src/ui/audio-input"
+import { transcriptDraft } from "./src/ui/transcript-draft"
 import { meetingTabs, messageSelection, openAnswer, smallButton, speakerName, timeline } from "./src/ui/dialogue"
 import { chooseFolders, folderLabels, journalSections, saveMeeting } from "./src/ui/journal"
 import { action, caption, demoRow, field, frame, heading, homeIntro, ink, page } from "./src/ui/notebook"
@@ -32,6 +33,7 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
   let stored = !!initial
   const audioName = signal(initial?.audioName)
   const saveFailed = signal(false)
+  let audioScreen: UIScreen | undefined
 
   function store(draft = { messages: messages.value, questions: questions.value, summary, revision }) {
     if (!draft.messages.length && !audioName.value && !stored) return
@@ -68,12 +70,23 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
     audioName.value = name
     persist()
   }
-  const audio = audioInput(id, () => audioName.value, rememberAudio, (turns, recorded) => {
-    const next = [...messages.value, ...dialogueFromAudio(turns).map(item => ({ ...item, id: nextId() }))]
-    if (recorded ? !saveReview(next, revision + 1) : !saveTranscript(next)) throw new Error("save_failed")
-  }, processing ? (file, active) => processing.transcribeFile(file, active) : undefined, () => {
-    if (!closed) Router.replace(protocolScreen(readProtocol, answer))
-  })
+  const audio = audioInput(id, () => audioName.value, rememberAudio,
+    turns => {
+      const next = [...messages.value, ...dialogueFromAudio(turns).map(item => ({ ...item, id: nextId() }))]
+      if (!saveTranscript(next)) throw new Error("save_failed")
+    }, openTranscriptDraft,
+    processing ? (file, active) => processing.transcribeFile(file, active) : undefined)
+
+  function openTranscriptDraft() {
+    if (closed || Router.current !== audioScreen || !audio.draft().length) return
+    Router.replace(transcriptDraft(audio.draft, () => names.value, audio.updateDraft, () => {
+      if (!audio.applyDraft(draft => saveReview([
+        ...messages.value, ...draft.map(item => ({ ...item, id: nextId() })),
+      ], revision + 1))) return false
+      Router.replace(protocolScreen(readProtocol, answer))
+      return true
+    }, () => openAudio(true)))
+  }
 
   function saveTranscript(next: Message[]) {
     try { store({ messages: next, questions: questions.value, summary: "", revision: revision + 1 }) }
@@ -222,7 +235,7 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
     ], () => Router.pop()))
   }
 
-  function openAudio() {
+  function openAudio(replace = false) {
     audio.suspend()
     const back = () => {
       if (!audio.leave()) {
@@ -232,11 +245,13 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
       Router.pop()
       setTimeout(chat.scrollToEnd, 0)
     }
-    Router.push(page([
+    audioScreen = page([
       heading("Аудио"),
       audio.createView(),
       action("К диалогу", back).named("audio-to-turns"),
-    ], back).onOpen(audio.resume))
+    ], back).onOpen(audio.resume)
+    if (replace) Router.replace(audioScreen)
+    else Router.push(audioScreen)
   }
 
   function loadExample(index: number) {
@@ -315,7 +330,7 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
     ).style({ px: 16, pt: 10, pb: 5, gap: 6, alignItems: "center" }),
     tabs.bar.style({ display: () => selection.isActive() ? "none" : "flex" }),
     UIRow(
-      smallButton("Аудио", openAudio).style(topAction).named("open-audio-input"),
+      smallButton("Аудио", () => openAudio()).style(topAction).named("open-audio-input"),
       audio.canDictate ? smallButton(() => audio.listening() ? "Стоп" : "Слушать", audio.toggleLive)
         .style(topAction) : null,
       smallButton("Протокол", review).style(topAction).named("open-review"),
@@ -358,7 +373,7 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
   ).style({ flexGrow: 1, flexShrink: 1 }), back).onOpen(() => {
     if (!showAudio) return
     showAudio = false
-    setTimeout(openAudio, 0)
+    setTimeout(() => openAudio(), 0)
   })
 }
 

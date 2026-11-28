@@ -34,7 +34,6 @@ export function protocolScreen(read: () => ProtocolData, answer: (question: Ques
   const back = () => Router.pop()
   return page([
     heading("Краткий протокол", 33),
-    caption("Черновик по расшифровке."),
     UIColumn(() => {
       const summary = read().summary
       return summary ? summary.split(/\n{2,}/u).map(line => readingText(line)) : [caption("Сначала добавьте реплики.")]
