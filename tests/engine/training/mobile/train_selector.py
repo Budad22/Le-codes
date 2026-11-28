@@ -1,4 +1,4 @@
-"""Fine-tune a small LoRA adapter on an already downloaded 4-bit checkpoint."""
+"""Fine-tune a LoRA adapter on a local checkpoint."""
 import argparse
 import json
 from pathlib import Path
@@ -30,6 +30,8 @@ def main():
     parser.add_argument("--skip-long-examples", action="store_true")
     parser.add_argument("--answer-only-logits", action="store_true")
     parser.add_argument("--host-embedding", action="store_true")
+    parser.add_argument("--device", choices=("cuda", "cpu"), default="cuda")
+    parser.add_argument("--last-layers", type=int)
     parser.add_argument("--eval-interval", type=int, default=35)
     parser.add_argument("--validation-limit", type=int)
     parser.add_argument("--steps", type=int, default=140)
@@ -37,7 +39,15 @@ def main():
     parser.add_argument("--accumulation", type=int, default=4)
     parser.add_argument("--learning-rate", type=float, default=0.00008)
     options = parser.parse_args()
-    if not torch.cuda.is_available():
+    cpu = options.device == "cpu"
+    if cpu and options.host_embedding:
+        parser.error("--host-embedding requires CUDA")
+    if options.last_layers is not None and options.last_layers < 1:
+        parser.error("--last-layers must be positive")
+    if cpu:
+        torch.set_num_threads(2)
+        torch.set_num_interop_threads(1)
+    elif not torch.cuda.is_available():
         raise RuntimeError("CUDA training required")
     base = options.base.resolve()
     set_seed(384)
@@ -71,14 +81,20 @@ def main():
         from qwen_model import load_qwen
         model = load_qwen(base, host_embedding=True)
     else:
-        model = AutoModelForCausalLM.from_pretrained(base, device_map={"":0}, dtype=torch.float16)
+        model = AutoModelForCausalLM.from_pretrained(base, device_map={"": "cpu" if cpu else 0},
+                                                    dtype=torch.float32 if cpu else torch.float16)
     model.config.use_cache = False
     model.requires_grad_(False)
     if options.initial_adapter:
         model = PeftModel.from_pretrained(model, str(options.initial_adapter), is_trainable=True)
     else:
-        model = get_peft_model(model,LoraConfig(r=8,lora_alpha=16,target_modules=["q_proj","v_proj"],
-                                            lora_dropout=0.05,task_type="CAUSAL_LM"))
+        layers = {}
+        if options.last_layers is not None:
+            total = model.config.num_hidden_layers
+            layers = {"layers_to_transform": list(range(max(0, total - options.last_layers), total)),
+                      "layers_pattern": "layers"}
+        model = get_peft_model(model, LoraConfig(r=8, lora_alpha=16, target_modules=["q_proj", "v_proj"],
+                                                 lora_dropout=0.05, task_type="CAUSAL_LM", **layers))
     model.print_trainable_parameters()
 
     interval = min(options.eval_interval, options.steps)
@@ -88,8 +104,8 @@ def main():
         logging_first_step=True,
         eval_strategy="steps",eval_steps=interval,save_strategy="steps",save_steps=interval,save_total_limit=2,
         load_best_model_at_end=True,metric_for_best_model="eval_loss",greater_is_better=False,
-        gradient_checkpointing=True,gradient_checkpointing_kwargs={"use_reentrant":False}, label_names=["labels"],
-        fp16=True,report_to="none",dataloader_pin_memory=False,disable_tqdm=True,seed=384)
+        gradient_checkpointing=not cpu,gradient_checkpointing_kwargs={"use_reentrant":False}, label_names=["labels"],
+        use_cpu=cpu,fp16=not cpu,report_to="none",dataloader_pin_memory=False,disable_tqdm=True,seed=384)
     trainer_type = AnswerOnlyTrainer if options.answer_only_logits else Trainer
     trainer = trainer_type(model=model,args=args,train_dataset=train,eval_dataset=validation)
     if options.answer_only_logits:
