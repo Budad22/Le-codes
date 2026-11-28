@@ -1,9 +1,4 @@
-const AudioTransfer = model({
-  audio: t.file(),
-  expiresAt: t.float(),
-  owner: t.string(),
-})
-const db = defineDb({ AudioTransfer })
+import { db } from "./speech-db.server"
 
 function checkLocalDev() {
   const host = request.headers.host ?? ""

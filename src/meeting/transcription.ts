@@ -44,7 +44,7 @@ export async function checkTranscriptionConnection(connection: TranscriptionConn
   if (response.status !== 200 || response.json().ready !== true) throw new Error("Сервер недоступен.")
 }
 
-function decodeTurns(value: unknown): Turn[] {
+export function decodeTurns(value: unknown): Turn[] {
   if (!Array.isArray(value)) throw new Error("invalid_result")
   const ids = new Set<string>()
   let lastStart = 0

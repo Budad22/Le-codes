@@ -1,6 +1,7 @@
 import type { TranscribeAudioFile, Turn } from "../contracts/meeting-engine"
 import { action, caption, demoRow, ink, sectionTitle } from "./notebook"
 import { localSpeech, localSpeechAvailable } from "../meeting/local-speech"
+import { contestTranscribe } from "../meeting/contest-asr"
 import { readTranscriptionConnection, serverTranscriber } from "../meeting/transcription"
 import type { TranscriptionConnection } from "../meeting/transcription"
 import { readAudioAttachment, setAudioAttachment } from "../meeting/audio-attachments"
@@ -14,6 +15,8 @@ void readTranscriptionConnection().then(value => { connection.value = value })
 const transcriptionErrors: Record<string, string> = {
   audio_too_large: "Файл больше 48 МБ.",
   audio_too_long: "Запись длиннее часа.",
+  audio_too_large_contest: "Выберите файл до 10 МБ.",
+  contest_unavailable: "Расшифровка команды пока недоступна. Файл остался прикреплён.",
   audio_too_large_dev: "Для теста выберите файл до 10 МБ.",
   model_missing: "На компьютере ещё не подготовлены файлы модели.",
   engine_unavailable: "Не удалось открыть движок. Проверьте подключение к LeCodes Dev.",
@@ -101,7 +104,7 @@ export function audioInput(
   async function applyTranscript(file: File, operation: number) {
     const server = connection.value
     const transcribe = localTranscribe ?? (server && useServer() ? serverTranscriber(server)
-      : devSpeech() ? engine.transcribe : undefined)
+      : devSpeech() ? engine.transcribe : contestTranscribe)
     if (!transcribe) {
       status.value = "Файл прикреплён. Расшифровку можно подключить в меню «Ещё»."
       return
@@ -155,8 +158,8 @@ export function audioInput(
         void finish()
       })
       await current.start({
-        raw: true, bitrate: devSpeech() && !useServer() ? 48 : 96,
-        maxDuration: (devSpeech() && !useServer() ? 24 : 60) * 60 * 1000,
+        raw: true, bitrate: useServer() ? 96 : 48,
+        maxDuration: (useServer() ? 60 : 24) * 60 * 1000,
       })
       if (operation !== version) {
         current.cancel()
@@ -333,7 +336,8 @@ export function audioInput(
           preferServer.value = false
           if (audio.value && !transcribed.value) void analyzeAudio()
         }).named("enable-local-speech") : null,
-        useServer() ? caption("Запись отправляется на выбранный сервер.") : devSpeech() ? caption("Распознавание на устройстве.") : null,
+        useServer() ? caption("Запись отправляется на выбранный сервер.") : devSpeech() ? caption("Распознавание на устройстве.")
+          : caption("Для расшифровки запись отправляется на сервер команды."),
       ]
     }),
     UIColumn(() => {

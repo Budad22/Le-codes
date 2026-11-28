@@ -6,7 +6,6 @@ import type { Message, Question, Speaker } from "./src/meeting/dialogue"
 import type { Analysis, MeetingProcessing } from "./src/contracts/meeting-engine"
 import type { Entry } from "./src/meeting/history"
 import { audioInput } from "./src/ui/audio-input"
-import { deviceSpeechAvailable, deviceSpeechView } from "./src/meeting/device-speech"
 import { meetingTabs, messageSelection, openAnswer, smallButton, speakerName, timeline } from "./src/ui/dialogue"
 import { chooseFolders, folderLabels, journalSections, saveMeeting } from "./src/ui/journal"
 import { action, caption, demoRow, field, frame, heading, homeIntro, ink, page } from "./src/ui/notebook"
@@ -32,15 +31,13 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
   let closed = false
   let stored = !!initial
   const audioName = signal(initial?.audioName)
-  let audioDevice = initial?.audioDevice ?? false
-  let audioJob = initial?.audioJob
   const saveFailed = signal(false)
 
   function store(draft = { messages: messages.value, questions: questions.value, summary, revision }) {
     if (!draft.messages.length && !audioName.value && !stored) return
     const entry: Entry = {
       id, date: dateLabel, title: title.value || "Заседание от " + dateLabel,
-      ...draft, speakers: names.value, folders: folders.value, audioName: audioName.value, audioDevice, audioJob,
+      ...draft, speakers: names.value, folders: folders.value, audioName: audioName.value,
     }
     saveMeeting(entry)
     stored = true
@@ -67,9 +64,8 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
   }
 
   const readProtocol = () => ({ messages: messages.value, questions: questions.value, speakers: names.value, summary })
-  function rememberAudio(name?: string, deviceAudio = false) {
+  function rememberAudio(name?: string) {
     audioName.value = name
-    audioDevice = Boolean(deviceAudio && name)
     persist()
   }
   const audio = audioInput(id, () => audioName.value, rememberAudio, (turns, recorded) => {
@@ -235,36 +231,6 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
       }
       Router.pop()
       setTimeout(chat.scrollToEnd, 0)
-    }
-    if (deviceSpeechAvailable && (audioDevice || !audio.usesServer())) {
-      let active = true
-      const { view, status } = deviceSpeechView(id, {
-        attach: name => { if (active) rememberAudio(name, true) },
-        transcript: (job, turns, name) => {
-          if (!active || closed) return
-          if (audioJob === job) {
-            Router.replace(protocolScreen(readProtocol, answer))
-            return
-          }
-          const next = [...messages.value, ...dialogueFromAudio(turns).map(item => ({ ...item, id: nextId() }))]
-          const previous = audioJob
-          audioJob = job
-          audioName.value = name
-          audioDevice = true
-          if (!saveReview(next, revision + 1)) {
-            audioJob = previous
-            toast("Не удалось сохранить реплики.")
-            return
-          }
-          Router.replace(protocolScreen(readProtocol, answer))
-        },
-      })
-      Router.push(frame(UIColumn(
-        UIColumn(() => status.value ? [caption(status.value)] : []).style({ px: 16 }),
-        view,
-        smallButton("К диалогу", back).style({ alignSelf: "flex-start", mx: 12, my: 5 }),
-      ).style({ flexGrow: 1, flexShrink: 1 }), back).onClose(() => { active = false }))
-      return
     }
     Router.push(page([
       heading("Аудио"),
