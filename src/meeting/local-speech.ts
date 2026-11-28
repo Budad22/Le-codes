@@ -11,7 +11,7 @@ function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object"
 }
 
-function asTurns(value: unknown): Turn[] {
+export function decodeLocalTurns(value: unknown): Turn[] {
   if (!Array.isArray(value)) throw new Error("invalid_audio")
   return value.flatMap((turn, index) => {
     if (!record(turn) || typeof turn.text !== "string" || !turn.text.trim()) return []
@@ -65,7 +65,7 @@ export function localSpeech(onProgress: (text: string) => void) {
           if (typeof data.text === "string") onProgress(data.text)
           return
         case "result":
-          try { job.resolve(asTurns(data.turns)) }
+          try { job.resolve(decodeLocalTurns(data.turns)) }
           catch { job.reject(new Error("invalid_audio")) }
           return
         case "error":

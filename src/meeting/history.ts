@@ -10,6 +10,9 @@ export type Entry = {
   folders: string[]
   revision?: number
   speakers?: [string, string]
+  audioName?: string
+  audioDevice?: boolean
+  audioJob?: string
 }
 
 export type Journal = { entries: Entry[]; folders: string[] }
@@ -55,15 +58,18 @@ function readEntry(value: unknown): Entry {
   if (!record(value) || !text(value.id) || !text(value.date) || !text(value.title)
     || !text(value.summary) || !(value.folder === undefined || text(value.folder))
     || (value.folders !== undefined && (!Array.isArray(value.folders) || !value.folders.every(text)))
+    || (value.audioName !== undefined && !text(value.audioName))
+    || (value.audioDevice !== undefined && typeof value.audioDevice !== "boolean")
+    || (value.audioJob !== undefined && !text(value.audioJob))
     || !(value.speakers === undefined || pair(value.speakers, text))
     || !(value.revision === undefined || (typeof value.revision === "number"
       && Number.isSafeInteger(value.revision) && value.revision > 0))) {
     throw new Error("Invalid meeting")
   }
-  const { id, date, title, summary, folder, speakers, revision } = value
+  const { id, date, title, summary, folder, speakers, revision, audioName, audioDevice, audioJob } = value
   const folders = [...new Set((value.folders as string[] | undefined) ?? (folder ? [folder] : []))].filter(Boolean)
   const displayTitle = title === "Встреча от " + date ? "Заседание от " + date : title
-  const base = { id, date, title: displayTitle, summary, folders, speakers, revision }
+  const base = { id, date, title: displayTitle, summary, folders, speakers, revision, audioName, audioDevice, audioJob }
   if (value.messages === undefined && value.questions === undefined) {
     if (!pair(value.quotes, text) || !text(value.question) || !(value.note === undefined || text(value.note))
       || !(value.agreement === undefined || agreement(value.agreement))) throw new Error("Invalid old meeting")

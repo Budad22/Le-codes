@@ -1,4 +1,5 @@
 import { protocolScreen } from "./protocol"
+import { setAudioAttachment } from "../meeting/audio-attachments"
 import { loadHistory, persistHistory } from "../meeting/history"
 import type { Entry, Journal } from "../meeting/history"
 import { isOpenQuestion } from "../meeting/dialogue"
@@ -34,7 +35,7 @@ const inbox = "Без папки"
 export const folderLabel = (folder?: string) =>
   !folder ? inbox : folder === inbox ? folder + " (пользовательская)" : folder
 export const folderLabels = (names: string[]) => names.length ? names.map(folderLabel).join(", ") : inbox
-type EditMeeting = (entry: Entry) => void
+type EditMeeting = (entry: Entry, showAudio?: boolean) => void
 
 function update(next: Journal) {
   if (!readable) throw new Error("Не удалось прочитать историю. Записи не перезаписаны.")
@@ -43,6 +44,8 @@ function update(next: Journal) {
   } catch {
     throw new Error("Не удалось сохранить изменения. Попробуйте ещё раз.")
   }
+  const ids = new Set(next.entries.map(entry => entry.id))
+  for (const entry of journal.value.entries) if (!ids.has(entry.id)) setAudioAttachment(entry.id)
   journal.value = next
 }
 
@@ -191,11 +194,14 @@ function showEntry(entry: Entry, edit: EditMeeting, startAt?: Question) {
   }
   const toolbarButton = { flexGrow: 1, px: 3 } as const
   return frame(UIColumn(
-    UIColumn(
-      UIText(() => current.value.title).style({ fontSize: 22, fontWeight: 600, lineClamp: 2 }),
-      UIText(() => entry.date + " · " + folderLabels(current.value.folders))
-        .style({ fontSize: 13, color: ink.textMuted, lineClamp: 1 }),
-    ).style({ px: 16, pt: 12, pb: 6, gap: 4 }),
+    UIRow(
+      UIColumn(
+        UIText(() => current.value.title).style({ fontSize: 22, fontWeight: 600, lineClamp: 2 }),
+        UIText(() => entry.date + " · " + folderLabels(current.value.folders))
+          .style({ fontSize: 13, color: ink.textMuted, lineClamp: 1 }),
+      ).style({ flexGrow: 1, flexBasis: 0, gap: 4 }),
+      smallButton("Аудио", () => edit(current.value, true), undefined, fontSize).named("saved-audio"),
+    ).style({ px: 16, pt: 12, pb: 6, gap: 5, alignItems: "center" }),
     tabs.bar.style({ display: () => selection.isActive() ? "none" : "flex" }),
     selection.toolbar,
     tabs.body,

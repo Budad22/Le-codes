@@ -1,5 +1,5 @@
 {
-  "name": "Протокол заседаний",
+  "name": "Ход заседания",
   "icon": "assets/brand/protocol.png",
   "plugins": {
     "audio-recorder": "*",

@@ -5,11 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#181f2e">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; media-src 'self' blob:; style-src 'self'; connect-src 'self' https: http://127.0.0.1:*; base-uri 'none'; form-action 'none'">
-  <title>Протокол заседаний</title>
+  <title>Ход заседания</title>
 </head>
 <body>
   <header class="site-header">
-    <a class="wordmark" href="./">Протокол<span> заседаний</span></a>
+    <a class="wordmark" href="./">Ход<span> заседания</span></a>
     <div class="header-actions">
       <button id="archive-button" class="quiet" type="button">Заседания</button>
       <button id="new-hearing" class="header-new" type="button">Новое заседание</button>
@@ -32,7 +32,8 @@
         <div class="button-row">
           <button id="record" class="primary" type="button">Записать</button>
           <label class="secondary file-button" for="audio-file">Импорт аудио<input id="audio-file" type="file" accept="audio/*,.wav,.mp3,.m4a,.ogg,.opus,.webm,.aac,.flac"></label>
-          <button id="retry-audio" class="quiet" type="button" hidden>Повторить расшифровку</button>
+          <button id="retry-audio" class="quiet" type="button" hidden>Расшифровать запись</button>
+          <button id="deliver-audio" class="secondary" type="button" hidden>Открыть расшифровку</button>
           <button id="cancel-audio" class="quiet" type="button" hidden>Отмена</button>
         </div>
         <p id="audio-status" class="status" role="status"></p>

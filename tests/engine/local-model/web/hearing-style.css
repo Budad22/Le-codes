@@ -159,3 +159,12 @@ dialog label { display: grid; gap: .25rem; }
   .row-actions { justify-content: flex-end; flex-shrink: 0; }
   .row-actions button { padding-inline: .5rem; }
 }
+
+[data-lecodes-audio] .site-header,
+[data-lecodes-audio] .heading,
+[data-lecodes-audio] .workspace,
+[data-lecodes-audio] main > footer {
+  display: none;
+}
+[data-lecodes-audio] main { padding: 14px; }
+[data-lecodes-audio] .capture { padding: 16px; }

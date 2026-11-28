@@ -1,5 +1,5 @@
 {
-  "name": "Automatically build and save a protocol after audio import",
+  "name": "Keep an attached recording and transcribe it after connecting a server from More",
   "fixtures": {
     "https://asr.example.test/v1/transcriptions/cccccccccccccccccccccccccccccccc": {
       "status": 200,
@@ -51,28 +51,61 @@
       "tap": "open-audio-input"
     },
     {
+      "pick": "../../assets/examples/document-review.mp3",
+      "expect": {
+        "text": "document-review.mp3"
+      },
+      "tap": "import-audio"
+    },
+    {
+      "tap": "audio-to-turns"
+    },
+    {
+      "tap": "screen-back"
+    },
+    {
+      "tap": "unfiled-folder"
+    },
+    {
+      "tap": "folder-entry"
+    },
+    {
+      "expect": {
+        "text": "document-review.mp3"
+      },
+      "tap": "saved-audio"
+    },
+    {
+      "tap": "audio-to-turns"
+    },
+    {
+      "tap": "meeting-options"
+    },
+    {
       "tap": "asr-settings"
     },
     {
-      "type": "asr-origin",
-      "text": "https://asr.example.test"
+      "text": "https://asr.example.test",
+      "type": "asr-origin"
     },
     {
-      "type": "asr-token",
-      "text": "tttttttttttttttttttttttttttttttt"
+      "text": "tttttttttttttttttttttttttttttttt",
+      "type": "asr-token"
     },
     {
-      "tap": "connect-asr",
       "expect": {
-        "text": "Запись отправляется на выбранный сервер."
-      }
+        "text": "Участники"
+      },
+      "tap": "connect-asr"
     },
     {
-      "tap": "import-audio",
-      "pick": "../../assets/examples/document-review.mp3",
+      "tap": "screen-back"
+    },
+    {
       "expect": {
         "text": "Краткий протокол"
       },
+      "tap": "open-audio-input",
       "timeout": 10000
     },
     {
@@ -115,16 +148,19 @@
       "tap": "screen-back"
     },
     {
-      "tap": "unfiled-folder"
+      "expect": {
+        "text": "Без папки"
+      },
+      "tap": "screen-back"
     },
     {
       "tap": "folder-entry"
     },
     {
-      "tap": "saved-protocol",
       "expect": {
         "text": "Какое время подтверждает источник?"
-      }
+      },
+      "tap": "saved-protocol"
     }
   ]
 }

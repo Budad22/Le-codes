@@ -25,8 +25,14 @@ const roles = ["судья", "секретарь", "истец", "ответчи
   "свидетель", "эксперт", "специалист", "переводчик", "прокурор", "подсудимый", "защитник", "потерпевший"]
 for (const role of ["", ...roles]) by("edit-role").append(new Option(role || "Роль не указана", role))
 
+const hash = new URLSearchParams(location.hash.slice(1))
+const nativeAudioId = hash.get("lecodes-audio")
+const embedded = /^\d+-\d+$/.test(nativeAudioId ?? "")
+if (embedded) document.documentElement.dataset.lecodesAudio = "true"
+const post = data => { if (embedded) window.lecodes?.postMessage(data) }
+
 const fresh = () => ({
-  id: crypto.randomUUID(), title: "", updated: Date.now(), turns: [], questions: [], summary: [], revision: 0, nextId: 1,
+  id: embedded ? "lecodes-" + nativeAudioId : crypto.randomUUID(), title: "", updated: Date.now(), turns: [], questions: [], summary: [], revision: 0, nextId: 1,
 })
 let hearing = fresh()
 let audioUrl
@@ -43,11 +49,13 @@ let native
 let analysisPending = false
 const speech = speechCapture()
 const player = by("playback")
+const deliver = by("deliver-audio")
+deliver.onclick = deliverTranscript
 const rememberKey = "current-hearing"
 
 function persist(audio) {
   hearing.updated = Date.now()
-  try { localStorage.setItem(rememberKey, hearing.id) } catch {}
+  if (!embedded) { try { localStorage.setItem(rememberKey, hearing.id) } catch {} }
   return saveHearing(hearing, audio).then(
     () => { by("save-status").textContent = "Сохранено на устройстве." },
     () => { by("save-status").textContent = "Не удалось сохранить. Скачай разбор перед закрытием." },
@@ -61,6 +69,11 @@ function updateTranscript() {
   void persist()
   render()
 }
+function deliverTranscript() {
+  if (embedded && hearing.audioJob && hearing.turns.length) {
+    post({ type: "transcript", job: hearing.audioJob, name: hearing.audioName, turns: hearing.turns })
+  }
+}
 function setAudio(file) {
   player.pause()
   if (audioUrl) URL.revokeObjectURL(audioUrl)
@@ -69,6 +82,7 @@ function setAudio(file) {
   else player.removeAttribute("src")
   player.hidden = !file
   by("detach").hidden = !file
+  deliver.hidden = !embedded || !file || !hearing.turns.length
   clipEnd = Infinity
 }
 player.ontimeupdate = () => {
@@ -203,14 +217,21 @@ async function openHearing(item) {
   const saved = await readAudio(id).catch(() => undefined)
   if (version !== operation || hearing.id !== id) return
   setAudio(saved)
+  if (embedded && saved && !hearing.turns.length) { retryAudio = saved; setMode("idle", "Запись прикреплена.") }
   render()
 }
 function mayReplace() {
-  return !hearing.turns.length || confirm("Заменить расшифровку и её разбор новой записью?")
+  return embedded || !hearing.turns.length || confirm("Заменить расшифровку и её разбор новой записью?")
 }
-async function acceptAudio(file, current) {
+async function acceptAudio(file, current, retry = false) {
   if (current !== operation) return
   retryAudio = file
+  if (embedded && !retry) {
+    hearing.audioJob = crypto.randomUUID()
+    hearing.audioName = file.name || "Запись заседания"
+    hearing.turns = []
+    post({ type: "attachment", name: hearing.audioName })
+  }
   if (!hearing.turns.length) { setAudio(file); void persist(file) }
   setMode("transcribing", "Открываю модель речи…")
   try {
@@ -235,6 +256,7 @@ async function acceptAudio(file, current) {
     if (turns.some(turn => turn.uncertain)) by("audio-status").textContent += " Проверь говорящих."
     await persist(file)
     render()
+    deliverTranscript()
   } catch (error) {
     if (current === operation) setMode("idle", error.name === "AbortError" ? "" : "Не удалось расшифровать. " + error.message)
   }
@@ -275,11 +297,12 @@ by("cancel-audio").onclick = () => {
   speech.cancel()
   setMode("idle", "Операция отменена.")
 }
-by("retry-audio").onclick = () => { if (retryAudio && audioMode === "idle") void acceptAudio(retryAudio, ++operation) }
+by("retry-audio").onclick = () => { if (retryAudio && audioMode === "idle") void acceptAudio(retryAudio, ++operation, true) }
 by("detach").onclick = () => {
   retryAudio = undefined
   by("retry-audio").hidden = true
   setAudio(undefined)
+  if (embedded) { hearing.audioName = undefined; post({ type: "detached" }) }
   void persist(null)
   render()
 }
@@ -301,7 +324,7 @@ by("case-title").oninput = event => {
 }
 by("new-hearing").onclick = () => { void openHearing(fresh()) }
 by("archive-button").onclick = async () => {
-  const current = await listHearings().catch(() => [])
+  const current = (await listHearings().catch(() => [])).filter(item => !item.id.startsWith("lecodes-"))
   current.sort((a, b) => b.updated - a.updated)
   const list = current.filter(item => item.title || item.turns.length).map(item => button(
     item.title || "Заседание от " + new Date(item.updated).toLocaleDateString("ru"),
@@ -452,11 +475,10 @@ render()
 const initialId = hearing.id
 void listHearings().then(items => {
   if (hearing.id !== initialId || hearing.turns.length || hearing.title || audioMode !== "idle") return
-  const saved = items.find(item => item.id === localStorage.getItem(rememberKey))
+  const saved = items.find(item => item.id === (embedded ? initialId : localStorage.getItem(rememberKey)))
   if (saved) return openHearing(saved)
 }).catch(() => { by("save-status").textContent = "Хранилище браузера недоступно. Можно скачать разбор." })
-void loadRemoteMeeting().then(endpoint => { remoteEndpoint = endpoint; render() }).catch(() => {})
-const hash = new URLSearchParams(location.hash.slice(1))
+if (!embedded) void loadRemoteMeeting().then(endpoint => { remoteEndpoint = endpoint; render() }).catch(() => {})
 if (hash.has("engine") && hash.has("key")) {
   void openNativeMeeting(hash.get("key"), Number(hash.get("engine"))).then(model => { native = model; render() })
     .catch(() => { by("review-status").textContent = "Модель анализа недоступна. Можно сверить расшифровку и добавить вопросы." })
