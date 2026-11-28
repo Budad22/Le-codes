@@ -91,3 +91,15 @@ test("the native protocol leaves a conditional agreement and an ambiguous date u
   assert.doesNotMatch(summary, /^Решения$/mu)
   assert.deepEqual(summaryTurnIds, ["first", "second"])
 })
+
+
+test("a single unstructured statement and a single question each produce a useful protocol", async () => {
+  const { summarizeHearing } = await import("../../src/meeting/hearing-summary.ts")
+  const direct = summarizeHearing([{ id: "one", text: "Я думаю, оригинал находится в архиве." }], [])
+  assert.match(direct.summary, /оригинал находится в архиве/u)
+  assert.deepEqual(direct.summaryTurnIds, ["one"])
+  const question = summarizeHearing([{ id: "q", text: "Где находится оригинал?" }], [])
+  assert.equal(question.summary, "Что уточнить\nГде находится оригинал?")
+  assert.deepEqual(question.summaryTurnIds, ["q"])
+  assert.doesNotMatch(summarizeHearing([{ id: "ok", text: "Да." }], []).summary, /мало сведений/u)
+})

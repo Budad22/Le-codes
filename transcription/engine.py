@@ -13,7 +13,7 @@ from faster_whisper import WhisperModel
 from faster_whisper.vad import VadOptions, get_speech_timestamps
 
 SAMPLE_RATE = 16_000
-MAX_SECONDS = 60 * 60
+MAX_SECONDS = 90 * 60
 SPEECH_VAD = VadOptions(threshold=0.35, min_silence_duration_ms=550, speech_pad_ms=350)
 
 
@@ -49,7 +49,7 @@ def read_audio(source: BinaryIO) -> np.ndarray:
         for frame in frames:
             samples += frame.samples
             if samples > MAX_SECONDS * SAMPLE_RATE:
-                raise AudioTooLong("Audio exceeds one hour")
+                raise AudioTooLong("Audio exceeds 90 minutes")
             chunks.append(frame.to_ndarray().reshape(-1))
 
     try:

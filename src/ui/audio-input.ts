@@ -15,9 +15,10 @@ const connection = signal<TranscriptionConnection | null>(null)
 void readTranscriptionConnection().then(value => { connection.value = value })
 
 const transcriptionErrors: Record<string, string> = {
-  audio_too_large: "Файл больше 48 МБ.",
-  audio_too_long: "Запись длиннее часа.",
-  audio_too_large_contest: "Выберите файл до 10 МБ.",
+  audio_too_large: "Файл превышает лимит сервера расшифровки.",
+  audio_too_long: "Запись длиннее 90 минут.",
+  audio_too_large_contest: "Для записи больше 10 МБ выберите сжатую копию в OGG или MP3.",
+  transcription_timeout: "Сервер не успел расшифровать запись. Попробуйте ещё раз.",
   contest_unavailable: "Расшифровка команды пока недоступна. Файл остался прикреплён.",
   audio_too_large_dev: "Для теста выберите файл до 10 МБ.",
   model_missing: "На компьютере ещё не подготовлены файлы модели.",

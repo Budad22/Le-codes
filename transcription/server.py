@@ -16,7 +16,7 @@ from starlette.responses import JSONResponse
 
 from engine import AudioTooLong, InvalidAudio, Transcriber
 
-FILE_LIMIT = 48 * 1024 * 1024
+FILE_LIMIT = 160 * 1024 * 1024
 BODY_LIMIT = FILE_LIMIT + 64 * 1024
 RESULT_TTL = 600
 log = logging.getLogger(__name__)

@@ -2,7 +2,7 @@ import type { Analysis, Turn } from "../contracts/meeting-engine"
 
 import { summarizeHearing } from "./hearing-summary"
 
-export const hearingSummaryVersion = 1
+export const hearingSummaryVersion = 2
 const uncertain = /(?:не помню|не уверен|не могу (?:сказать|вспомнить|подтвердить)|не удалось (?:установить|подтвердить)|(?:нужно|надо|предстоит) (?:проверить|уточнить|сверить)|возможно|показалось|оспарива|возража|противореч|не соглас)/iu
 const ignored = new Set(["сегодня", "заседание", "утверждает", "сказал", "сообщил", "однако", "проверя", "просматрива", "который"])
 

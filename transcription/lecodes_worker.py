@@ -75,12 +75,16 @@ class LocalAsr:
         ).encode()
         body = start + source.read() + f"\r\n--{boundary}--\r\n".encode()
         job = self.request(self.url, body, f"multipart/form-data; boundary={boundary}")
-        deadline = time.monotonic() + 12 * 60
+        deadline = time.monotonic() + 43 * 60
         while time.monotonic() < deadline:
             response = self.request(self.url + "/" + job["id"])
             if response["state"] == "done":
                 return response["turns"]
             if response["state"] == "failed":
+                if response.get("error") == "audio_too_long":
+                    raise OverflowError("Local transcription exceeded the duration limit")
+                if response.get("error") == "invalid_audio":
+                    raise ValueError("Local transcription could not decode the recording")
                 raise RuntimeError("Local transcription failed")
             time.sleep(1)
         raise TimeoutError("Local transcription timed out")

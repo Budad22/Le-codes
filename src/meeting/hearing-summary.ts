@@ -46,6 +46,16 @@ const proposal = /^(?:я\s+)?(?:предлагаю|предложили|дава
 const scheduling = /(?:когда|дат[ау]|времен[ия]|час).{0,45}(?:заседани|встреч|слушани)|(?:заседани|встреч|слушани).{0,40}(?:когда|дат[ау]|времен[ия])/iu
 const relativeDates = /(?:^|[^а-яё])(послезавтра|сегодня|завтра)(?=$|[^а-яё])/giu
 const reservation = /^[\s—–-]*(?:но|однако|только если|при условии)(?=[\s,.!?]|$)/iu
+const greeting = /^(?:здравствуйте|добрый (?:день|вечер)|доброе утро|привет|меня слышно|хорошо (?:меня )?слышно|проверка связи)[.!?\s]*$/iu
+const filler = /^(?:да|нет|угу|ага|хорошо|понятно|ясно|спасибо|не знаю|согласен|согласна)[.!?\s]*$/iu
+const report = /^(?:я\s+)?(?:думаю|считаю|полагаю|говорю)(?:\s*,\s*(?:что\s+)?|\s+что\s+)(.+)$/iu
+
+function shortStatement(text: string) {
+  const clean = text.replace(/\s+/gu, " ").trim()
+  if (clean.length <= 145) return clean
+  const boundary = clean.lastIndexOf(" ", 140)
+  return clean.slice(0, boundary > 50 ? boundary : 140).trimEnd() + "…"
+}
 
 function sentence(text: string) {
   const value = text.trim().replace(/[.!]+$/u, "")
@@ -72,6 +82,9 @@ export function summarizeHearing(turns: readonly Turn[], conflicts: readonly Poi
 
   for (const { text, ids } of conflicts) add("Что уточнить", text, ids)
   const topics = new Map<string, string>()
+  const shortExchange = turns.filter(turn => turn.text.trim()).length <= 3
+  let fallback: (Point & { tentative: boolean }) | undefined
+  let unanswered: Point | undefined
   let previous: Turn | undefined
   for (const turn of turns) {
     const sentences = turn.text.split(/\n+|(?<=[.!?])\s+(?=[А-ЯЁ])/u)
@@ -82,7 +95,16 @@ export function summarizeHearing(turns: readonly Turn[], conflicts: readonly Poi
       for (const [pattern, label] of themes) {
         if (pattern.test(key) && !topics.has(label)) topics.set(label, turn.id)
       }
-      if (text.endsWith("?")) continue
+      if (greeting.test(text) || filler.test(text)) continue
+      if (text.endsWith("?")) {
+        unanswered = { text: shortStatement(text), ids: [turn.id] }
+        continue
+      }
+      const reported = report.exec(key)
+      const statement = shortStatement(reported?.[1] ?? key)
+      if (!fallback || statement.length > fallback.text.length) {
+        fallback = { text: statement, ids: [turn.id], tentative: reported !== null }
+      }
       if (!qualifiedDecision.test(text) && !reservation.test(sentences[index + 1] ?? "")) {
         const decision = rewrite(key, decisions)
         if (decision && !agreement.test(text)) {
@@ -114,15 +136,23 @@ export function summarizeHearing(turns: readonly Turn[], conflicts: readonly Poi
     previous = turn
   }
 
+  if (!fallback && unanswered) add("Что уточнить", unanswered.text, unanswered.ids)
   if (!sections["Обсуждение"].length) {
-    for (const [label, id] of topics) add("Обсуждение", label, [id])
+    const hasOutcome = sections["Решения"].length || sections["Что уточнить"].length
+    if (!hasOutcome && fallback && (shortExchange || !topics.size)) {
+      const lead = fallback.tentative ? "Предположение — " : "Основная мысль — "
+      add("Обсуждение", sentence(lead + fallback.text), fallback.ids)
+    } else if (fallback || !unanswered) {
+      for (const [label, id] of topics) add("Обсуждение", label, [id])
+    }
   }
 
   const groups = Object.entries(sections).filter(([, points]) => points.length)
   return {
     summary: groups.length
       ? groups.map(([section, points]) => [section, ...points.map(point => point.text)].join("\n")).join("\n\n")
-      : "В диалоге мало сведений для краткого протокола.",
+      : turns.some(turn => turn.text.trim()) ? "В диалоге прозвучали только короткие ответы или приветствия."
+        : "В заседании пока нет реплик.",
     summaryTurnIds: [...new Set(groups.flatMap(([, points]) => points.flatMap(point => point.ids)))],
   }
 }

@@ -17,7 +17,7 @@ export const contestTranscribe: TranscribeAudioFile = async (file, active = () =
   try { id = await queueRecognition(file, key) }
   catch (error) { throw rpcError(error) }
   try {
-    const deadline = Date.now() + 15 * 60_000
+    const deadline = Date.now() + 45 * 60_000
     while (active() && Date.now() < deadline) {
       let job: Awaited<ReturnType<typeof recognitionResult>>
       try { job = await recognitionResult(id) }
@@ -34,6 +34,6 @@ export const contestTranscribe: TranscribeAudioFile = async (file, active = () =
       await new Promise<void>(done => { setTimeout(done, 2000) })
     }
     if (!active()) return []
-    throw new Error("server_unavailable")
+    throw new Error("transcription_timeout")
   } finally { void releaseRecognition(id).catch(() => {}) }
 }

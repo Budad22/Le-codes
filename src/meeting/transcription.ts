@@ -3,7 +3,7 @@ import type { TranscribeAudioFile, Turn } from "../contracts/meeting-engine"
 export type TranscriptionConnection = { origin: string; token: string }
 
 const storageKey = "meeting.protocol.transcription.v1"
-const maxBytes = 48 * 1024 * 1024
+const maxBytes = 160 * 1024 * 1024
 const path = "/v1/transcriptions"
 
 export function transcriptionConnection(origin: string, token: string): TranscriptionConnection {
@@ -34,7 +34,7 @@ function request(connection: TranscriptionConnection, route: string, body?: Form
   return fetch(connection.origin + route, {
     method: body ? "POST" : "GET", body,
     headers: { Authorization: "Bearer " + connection.token },
-    cache: "no-store", timeout: body ? 180_000 : 10_000,
+    cache: "no-store", timeout: body ? 600_000 : 10_000,
   })
 }
 
@@ -52,7 +52,7 @@ export function decodeTurns(value: unknown): Turn[] {
     if (!item || typeof item.id !== "string" || !item.id || ids.has(item.id)
       || typeof item.text !== "string" || !item.text.trim()
       || !Number.isSafeInteger(item.startMs) || !Number.isSafeInteger(item.endMs)
-      || item.startMs < lastStart || item.endMs < item.startMs || item.endMs > 3_600_000
+      || item.startMs < lastStart || item.endMs < item.startMs || item.endMs > 90 * 60_000
       || (item.speakerId !== undefined && (typeof item.speakerId !== "string" || !item.speakerId.trim())))
       throw new Error("invalid_result")
     lastStart = item.startMs
@@ -80,7 +80,7 @@ export function serverTranscriber(connection: TranscriptionConnection): Transcri
 }
 
 async function waitForTranscript(connection: TranscriptionConnection, id: string, active: () => boolean) {
-  const deadline = Date.now() + 30 * 60 * 1000
+  const deadline = Date.now() + 45 * 60_000
   let reconnectUntil: number | undefined
   while (active() && Date.now() < deadline) {
     const result = await request(connection, path + "/" + id).catch(() => null)

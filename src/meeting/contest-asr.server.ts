@@ -1,7 +1,7 @@
 import { db } from "./speech-db.server"
 
 const maxBytes = 10 * 1024 * 1024
-const maxWait = 15 * 60_000
+const maxWait = 50 * 60_000
 
 type ResultTurn = { id: string; text: string; speakerId?: string; startMs: number; endMs: number }
 
@@ -73,7 +73,7 @@ export async function claimRecording(token: string, lease: string) {
 export async function finishRecording(token: string, id: number, lease: string, turns: ResultTurn[], error: string) {
   verifyWorker(token)
   if (turns.length > 3000 || turns.some(turn => !turn.text.trim() || turn.text.length > 4000
-    || turn.startMs < 0 || turn.endMs < turn.startMs || turn.endMs > 3_600_000)) {
+    || turn.startMs < 0 || turn.endMs < turn.startMs || turn.endMs > 90 * 60_000)) {
     throw new ApiError(400, "invalid_transcript")
   }
   const result = JSON.stringify(turns)
