@@ -78,7 +78,8 @@ export function meetingServer({ token, infer, inferHearing, tls }) {
         "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store",
       }).end(value == null ? undefined : JSON.stringify(value))
     }
-    const hearing = req.url === "/v1/hearing/analysis" && typeof inferHearing === "function"
+    const summary = req.url === "/v1/hearing/summary"
+    const hearing = (summary || req.url === "/v1/hearing/analysis") && typeof inferHearing === "function"
     if (!hearing && req.url !== "/v1/meeting/disagreements") return send(404, { error: "Not found" })
     if (origin) {
       if (!/^http:\/\/127\.0\.0\.1:\d{1,5}$/u.test(origin)) return send(403, { error: "Origin denied" })
@@ -119,10 +120,12 @@ export function meetingServer({ token, infer, inferHearing, tls }) {
       let input
       try {
         const body = JSON.parse(Buffer.concat(chunks).toString("utf8"))
-        input = hearing ? hearingInput(body) : readTranscript(body)
+        input = hearing ? hearingInput(summary ? { ...body, tasks: ["summary"] } : body) : readTranscript(body)
       }
       catch (error) { return send(400, { error: error instanceof SyntaxError ? "Ожидаю JSON с репликами" : error.message }) }
-      return send(200, hearing ? await inferHearing(input, signal) : reportForClient(await infer(input, signal)))
+      if (!hearing) return send(200, reportForClient(await infer(input, signal)))
+      const result = await inferHearing(input, signal)
+      return send(200, summary ? { summary: result.summary, rejected: result.rejected } : result)
     } catch {
       return send(signal.aborted ? 504 : 502, { error: signal.aborted
         ? "Время анализа истекло" : "Модель на сервере не закончила анализ" })

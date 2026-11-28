@@ -54,7 +54,9 @@ test("quoted proposals and pure questions cannot become rulings or disagreement 
     disagreements: [{ turnIds: [2, 3], askTurnIds: [3], question: "Когда вы приехали?" }],
   })
   assert.equal(report.rejected, 2)
-  assert.deepEqual(report.summary, [])
+  assert.deepEqual(report.summary, [{
+    kind: "ходатайство", turnIds: [1], text: "Ответчик — «Прошу отложить заседание.»",
+  }])
   assert.deepEqual(report.disagreements, [])
 })
 
@@ -86,6 +88,85 @@ test("the offline hearing recap attributes requests and confirmed orders to thei
     ["ходатайство", 1], ["решение суда", 3], ["объяснения", 5],
   ])
   assert.equal(recap.revision, 3)
+})
+
+test("the recap preserves an oral order and its time from the quoted turns", async () => {
+  const source = [
+    { id: 1, speakerId: "Защитник", role: "защитник", text: "Прошу отложить заседание до 15 мая." },
+    { id: 2, speakerId: "Голос", text: "Суд на месте постановил отложить слушание на 12 мая" },
+    { id: 3, speakerId: "Голос", text: "в 10 часов 25 минут. Неявившихся лиц известить." },
+    { id: 4, speakerId: "Голос", text: "Судебное заседание объявляется закрытым." },
+  ]
+  const report = await analyzeHearing({ turns: source, tasks: ["summary"] }, async () => ({ summary: [
+    { kind: "ходатайство", turnIds: [1], text: "Защитник просил отложить заседание до 15 мая." },
+    { kind: "решение суда", turnIds: [2], text: "Суд постановил оставить ходатайство без удовлетворения." },
+  ] }))
+  assert.deepEqual(report.summary, [
+    { kind: "ходатайство", turnIds: [1], text: "Защитник просил отложить заседание до 15 мая." },
+    { kind: "решение суда", turnIds: [2, 3],
+      text: "Суд на месте постановил отложить слушание на 12 мая в 10 часов 25 минут. Неявившихся лиц известить." },
+    { kind: "ход заседания", turnIds: [4], text: "Судебное заседание объявляется закрытым." },
+  ])
+})
+
+test("an open question or a quoted old decision cannot be reported as the new decision", async () => {
+  const source = [
+    { id: 1, speakerId: "Судья", role: "судья", text: "Суд рассмотрит вопрос после перерыва." },
+    { id: 2, speakerId: "Судья", role: "судья", text: "Ходатайство поступило сегодня?" },
+    { id: 3, speakerId: "Защита", role: "защитник", text: "Зачитываю решение другого суда. Суд постановил отказать в иске." },
+    { id: 4, speakerId: "Судья", role: "судья", text: "Суд удаляется в совещательную комнату." },
+  ]
+  const report = await analyzeHearing({ turns: source, tasks: ["summary"] }, async () => ({ summary: [
+    { kind: "решение суда", turnIds: [1], text: "Суд отказал в ходатайстве." },
+    { kind: "ходатайство", turnIds: [2], text: "Ходатайство поступило сегодня." },
+    { kind: "решение суда", turnIds: [3], text: "Суд отказал в иске." },
+    { kind: "решение суда", turnIds: [4], text: "Суд удалился в совещательную комнату." },
+  ] }))
+  assert.deepEqual(report.summary, [
+    { kind: "ход заседания", turnIds: [1], text: "Суд рассмотрит вопрос после перерыва." },
+    { kind: "ход заседания", turnIds: [4], text: "Суд удалился в совещательную комнату." },
+  ])
+  assert.equal(report.rejected, 3)
+})
+
+test("unanswered questions are omitted and a statement keeps its source role", async () => {
+  const source = [
+    { id: 1, speakerId: "Судья", role: "судья", text: "Где вы получили копию?" },
+    { id: 2, speakerId: "Свидетель", role: "свидетель", text: "Я её получил в канцелярии." },
+    { id: 3, speakerId: "Секретарь", role: "секретарь", text: "Решение ещё не объявлено." },
+    { id: 4, speakerId: "Судья", role: "судья", text: "Кто передал заверенную копию?" },
+  ]
+  const report = await analyzeHearing({ turns: source, tasks: ["summary"] }, async messages => {
+    const ids = messages[1].content.split("\n").map(line => JSON.parse(line).id)
+    assert.deepEqual(ids, [1, 2, 3])
+    return { summary: [
+      { kind: "ход заседания", turnIds: [3], text: "Судья сообщает, что решение ещё не объявлено." },
+      { kind: "показания", turnIds: [4], text: "Свидетель получил заверенную копию." },
+    ] }
+  })
+  assert.deepEqual(report.summary, [{
+    kind: "ход заседания", turnIds: [3], text: "Секретарь сообщает, что решение ещё не объявлено.",
+  }])
+  assert.equal(report.rejected, 1)
+})
+
+test("the separate summary route requests only a summary and returns linked items", async t => {
+  const key = "test-summary-".repeat(4)
+  const item = { kind: "ход заседания", text: "Судья объявил перерыв.", turnIds: [10] }
+  const server = meetingServer({ token: key, inferHearing: async input => {
+    assert.deepEqual(input.tasks, ["summary"])
+    assert.equal(input.turns[0].id, 10)
+    return { summary: [item], disagreements: [], rejected: 0 }
+  } })
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve))
+  t.after(() => server.close())
+  const endpoint = `http://127.0.0.1:${server.address().port}/v1/hearing/summary`
+  const body = JSON.stringify({ turns: [turns[0]], tasks: ["disagreements"] })
+  const headers = { "Content-Type": "application/json" }
+  assert.equal((await fetch(endpoint, { method: "POST", headers, body })).status, 401)
+  const response = await fetch(endpoint, { method: "POST", headers: { ...headers, Authorization: "Bearer " + key }, body })
+  assert.equal(response.status, 200)
+  assert.deepEqual(await response.json(), { summary: [item], rejected: 0 })
 })
 
 test("a long hearing keeps a short timeline and can revisit an earlier topic", async () => {

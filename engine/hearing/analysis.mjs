@@ -1,6 +1,8 @@
 import prompts from "./prompts.json" with { type: "json" }
 import { clarifyQuestion, compatibleHouseLabels, compatibleQuantities, recordedAddressCorrections,
   schedulingAvailability } from "./disagreement-evidence.mjs"
+import { authoredCourtSummary, courtDecisionClaim, courtDecisionSource, groundedAttribution, hearingStages,
+  missedProcedure } from "./summary-evidence.mjs"
 
 const kinds = new Set(["объяснения", "показания", "ходатайство", "доказательство", "решение суда", "ход заседания"])
 const roles = new Set(["судья", "секретарь", "истец", "ответчик", "третье лицо", "представитель",
@@ -126,7 +128,10 @@ function conciseSummary(items) {
   const picked = new Set()
   const ranked = items.map((item, index) => [index, summaryPriority[item.kind]])
     .sort((a, b) => b[1] - a[1] || b[0] - a[0])
-  const important = ranked.filter(([, priority]) => priority >= 4).slice(0, 7)
+  const decisions = ranked.filter(([index]) => items[index].kind === "решение суда").slice(0, summaryLimit)
+  for (const [index] of decisions) picked.add(index)
+  if (picked.size === summaryLimit) return items.filter((_, index) => picked.has(index))
+  const important = ranked.filter(([, priority]) => priority === 4).slice(0, Math.max(0, 7 - picked.size))
   for (const [index] of important) picked.add(index)
   // Keep an overview across the hearing, even when several motions occurred close together.
   const width = items.length / (summaryLimit - picked.size)
@@ -141,10 +146,24 @@ function conciseSummary(items) {
   return items.filter((_, index) => picked.has(index))
 }
 
+function finishSummary(generated, turns, positions) {
+  // Keep actual dispositions verbatim, even when a model omitted one or paraphrased it incorrectly.
+  const items = generated.filter(item => item.kind !== "решение суда")
+  for (const item of authoredCourtSummary(turns)) {
+    const stages = hearingStages(item.text)
+    if (item.kind === "решение суда" || !items.some(existing =>
+      existing.turnIds.includes(item.turnIds[0]) && hearingStages(existing.text).some(stage => stages.includes(stage)))) {
+      items.push(item)
+    }
+  }
+  items.push(...missedProcedure(turns, new Set(items.flatMap(item => item.turnIds))))
+  items.sort((a, b) => positions.get(a.turnIds[0]) - positions.get(b.turnIds[0]))
+  return conciseSummary(items)
+}
+
 export function extractHearingSummary(turns, revision) {
   const { turns: source } = hearingInput({ turns, tasks: ["summary"] })
   const noise = /^(?:субтитры (?:создавал|сделал)|продолжение следует|аудиозапись прервана)/iu
-  const ruling = /^суд\s+(?:на месте\s+)?(?:постановил|определил|решил|отказывает|удовлетворяет|приобщает|не\s+возражает)/iu
   const procedure = /(?:судебное заседание|суд\s+(?:объяв|исслед|заслуш|оглас|удаля|приступ)|перерыв|совещательн|следующ[а-яё]+ заседани)/iu
   const motion = /(?:прошу|ходатайству[юе]|заявляю ходатайство|поступило ходатайство)/iu
   const evidence = /(?:огласил[аи]?|приобщ|исследован|обозрева|письменн[а-яё]+ доказательств)/iu
@@ -155,7 +174,7 @@ export function extractHearingSummary(turns, revision) {
       .filter(text => /\p{L}/u.test(text) && !text.endsWith("?") && !noise.test(text))
     const text = sentences.join(" ")
     if (!text || text.length < 12) continue
-    const kind = turn.role === "судья" && sentences.some(sentence => ruling.test(sentence)) ? "решение суда" :
+    const kind = courtDecisionSource(turn) ? "решение суда" :
       turn.role !== "судья" && motion.test(text) ? "ходатайство" : evidence.test(text) ? "доказательство" :
       procedure.test(text) ? "ход заседания" : turn.role === "свидетель" ? "показания" : "объяснения"
     const key = `${turn.speakerId}\n${text.toLocaleLowerCase("ru")}`
@@ -184,19 +203,31 @@ function groundedText(text, sources, labels) {
 }
 
 function suggestedSummary(item, byId, labels) {
-  const ids = idsOf(item?.turnIds, byId, 1, 5)
+  const ids = idsOf(item?.turnIds, byId, 1, 8)
   if (!ids || !kinds.has(item.kind)) return undefined
   const sources = ids.map(id => byId.get(id))
-  if (!groundedText(item.text, sources, labels)) return undefined
-  const reportsDecision = /^(?:суд|председательствующий)\s+(?:постановил|определил|решил|удовлетворил|отказал|назначил|отложил|приобщил)/iu
-  if ((item.kind === "решение суда" || reportsDecision.test(item.text.trim())) &&
-      !sources.some(source => source.role === "судья" && !questionOnly(source.text))) return undefined
-  return { kind: item.kind, text: item.text.trim(), turnIds: ids }
+  if (!groundedText(item.text, sources, labels) || sources.every(source => questionOnly(source.text))) return undefined
+  const stages = hearingStages(item.text)
+  const hasStage = stages.length && sources.some(source =>
+    hearingStages(source.text).some(stage => stages.includes(stage)))
+  if (courtDecisionClaim(item.text) || (item.kind === "решение суда" && !hasStage)) {
+    if (!sources.some(courtDecisionSource)) return undefined
+    return { kind: "решение суда", text: item.text.trim(), turnIds: ids }
+  }
+  return { kind: hasStage ? "ход заседания" : item.kind, text: groundedAttribution(item.text.trim(), sources, labels), turnIds: ids }
 }
 
 function questionOnly(text) {
   return text.trimEnd().endsWith("?") &&
     [...sentenceSegmenter.segment(text)].every(({ segment }) => segment.trimEnd().endsWith("?"))
+}
+
+function summaryTurns(window) {
+  return window.filter((turn, index) => {
+    if (!questionOnly(turn.text)) return true
+    const answer = window[index + 1]
+    return answer && answer.speakerId !== turn.speakerId && !questionOnly(answer.text)
+  })
 }
 
 function suggestedQuestion(item, byId, labels) {
@@ -268,8 +299,9 @@ export async function analyzeHearing(body, complete, { reviewDisagreements = fal
     const corrections = disagreementTask ? recordedAddressCorrections(input.turns, questionOnly) : []
     for (const card of corrections) unique.set(JSON.stringify([undefined, card.turnIds]), card)
     for (const window of windows) {
-      const turns = byTerm
-        ? [...earlierEvidence(window, input.turns, positions, byTerm), ...window] : window
+      const turns = disagreementTask ? (byTerm
+        ? [...earlierEvidence(window, input.turns, positions, byTerm), ...window] : window) : summaryTurns(window)
+      if (!turns.length) continue
       const messages = hearingMessages(turns, task, labels)
       const raw = await complete(messages, task)
       const { items, rejected } = hearingItems(raw, turns, task, labels)
@@ -295,7 +327,7 @@ export async function analyzeHearing(body, complete, { reviewDisagreements = fal
     }
     const field = task === "summary" ? "text" : "question"
     report[task] = [...unique.values()].sort((a, b) => positions.get(a.turnIds[0]) - positions.get(b.turnIds[0]))
-    if (task === "summary") report[task] = conciseSummary(report[task])
+    if (task === "summary") report[task] = finishSummary(report[task], input.turns, positions)
     for (const item of report[task]) {
       item[field] = restoreHearingSpeakers(item[field], names)
     }
