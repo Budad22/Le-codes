@@ -27,6 +27,15 @@
       "hash": "1d37d1e34c77",
       "spdx": "OFL-1.1",
       "path": "assets/fonts/lora-400.ttf"
+    },
+    "lora@600": {
+      "id": "lora",
+      "family": "Lora",
+      "weight": 600,
+      "italic": false,
+      "hash": "36120862013b",
+      "spdx": "OFL-1.1",
+      "path": "assets/fonts/lora-600.ttf"
     }
   },
   "families": {

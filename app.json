@@ -1,7 +1,9 @@
 {
-  "name": "Судебное заседание",
+  "name": "Протокол",
   "icon": "assets/brand/protocol.png",
   "plugins": {
+    "audio-recorder": "*",
+    "speech": "*",
     "browser": "*"
   }
 }

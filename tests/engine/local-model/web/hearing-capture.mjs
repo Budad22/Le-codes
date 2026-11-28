@@ -1,6 +1,6 @@
 import { hasSeparateTracks } from "./public/stereo-speech.mjs"
 
-export function speechCapture() {
+export function speechCapture(workerUrl = new URL("./speech-worker.js", document.baseURI)) {
   let current
 
   function reset() {
@@ -11,7 +11,7 @@ export function speechCapture() {
 
   function ready(onProgress) {
     if (current) return current
-    const worker = new Worker(new URL("./speech-worker.js", document.baseURI))
+    const worker = new Worker(workerUrl)
     const state = { worker }
     current = state
     state.ready = new Promise((resolve, reject) => {

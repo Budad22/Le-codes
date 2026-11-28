@@ -1,86 +1,356 @@
-import { hearingAppUrl } from "./src/hearing-location"
+import { analyzeExample, examples } from "./src/meeting/examples"
+import { dialogueFromAudio } from "./src/meeting/dialogue"
+import type { Message, Question, Speaker } from "./src/meeting/dialogue"
+import type { Analysis, MeetingProcessing } from "./src/contracts/meeting-engine"
+import type { Entry } from "./src/meeting/history"
+import { audioInput } from "./src/ui/audio-input"
+import { meetingTabs, messageSelection, openAnswer, smallButton, speakerName, timeline } from "./src/ui/dialogue"
+import { chooseFolders, folderLabels, journalSections, saveMeeting } from "./src/ui/journal"
+import { action, caption, demoRow, field, frame, heading, homeIntro, ink, page } from "./src/ui/notebook"
 
-const localPreview = "http://127.0.0.1:4173/"
-const url: string = hearingAppUrl || (device.platform === "web" || device.platform === "desktop" ? localPreview : "")
-const checking = signal(false)
-const state = signal("")
-const colors = { paper: "#F5F2EA", ink: "#1C2331", muted: "#545D69", accent: "#354E63", line: "#DEDAD0" }
-const serif = font("lora", { weights: [400] })
+let sequence = 0
 
-function title(text: string, size = 38) {
-  return UIText(text).style({ fontFamily: serif, color: colors.ink, fontSize: size, lineHeight: "1.15em" })
-}
+function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?: string) {
+  const messages = signal<Message[]>(initial?.messages ?? [])
+  const questions = signal<Question[]>(initial?.questions ?? [])
+  const names = signal<[string, string]>(initial?.speakers ?? ["", ""])
+  const speaker = signal<Speaker>(0)
+  const folders = signal(initial?.folders ?? (sourceFolder ? [sourceFolder] : []))
+  const feedback = signal("")
+  const title = signal(initial?.title ?? "")
+  const date = new Date()
+  const dateLabel = initial?.date ?? [
+    String(date.getDate()).padStart(2, "0"), String(date.getMonth() + 1).padStart(2, "0"), date.getFullYear(),
+  ].join(".")
+  const id = initial?.id ?? date.getTime() + "-" + (++sequence)
+  const nextId = () => "turn-" + Date.now() + "-" + (++sequence)
+  let summary = initial?.summary ?? ""
+  let revision = initial?.revision ?? 1
+  let closed = false
+  let pending = false
+  const saveFailed = signal(false)
 
-function note(text: string) {
-  return UIText(text).style({ color: colors.muted, fontSize: 15, lineHeight: "1.5em" })
-}
+  function store(draft = { messages: messages.value, summary, revision }) {
+    if (!draft.messages.length) return
+    const entry: Entry = {
+      id, date: dateLabel, title: title.value || "Встреча от " + dateLabel,
+      ...draft, questions: questions.value, speakers: names.value, folders: folders.value,
+    }
+    saveMeeting(entry)
+    saveFailed.value = false
+  }
 
-function button(label: string, click: () => void, primary = false) {
-  return UIButton(UIText(label).style({ color: primary ? "#FFFCF6" : colors.accent, fontSize: 16, fontWeight: 600,
-    flexShrink: 1 })).style({
-    minHeight: 48, px: 12, py: 8, borderRadius: 10, bgColor: primary ? colors.accent : "#FFFCF6",
-    border: "1px solid " + (primary ? colors.accent : colors.line),
-    $pressed: { opacity: 0.75 },
-  }).onClick(click)
-}
+  function persist() {
+    try {
+      store()
+      return true
+    } catch {
+      saveFailed.value = true
+      return false
+    }
+  }
 
-function page(content: UINodeChild, back?: () => void) {
-  const header = UIRow(
-    UIText("Протокол заседания").style({ fontFamily: serif, fontSize: 20, color: "#FFF8E9", flexGrow: 1 }),
-    back ? UIButton(UIText("Назад").style({ color: "#FFF8E9", fontSize: 15 })).style({ minHeight: 44, px: 8 })
-      .onClick(back).named("hearing-back") : null,
-  ).style({ width: "100%", pt: "safe-top", px: 18, minHeight: 62, alignItems: "center", bgColor: "#1C2635" })
-  const screen = UIScreen(UIColumn(header, content).style({
-    width: "100%", height: "100%", flexGrow: 1, bgColor: colors.paper,
-  }))
-  return back ? screen.onBackPressed(back) : screen
-}
+  function append(items: Omit<Message, "id">[]) {
+    if (!items.length) return
+    messages.value = [...messages.value, ...items.map(item => ({ ...item, id: nextId() }))]
+    revision++
+    summary = ""
+    feedback.value = ""
+    persist()
+  }
 
-function browser() {
-  if (url) openURL(url)
-}
+  const audio = audioInput(turns => {
+    const next = [...messages.value, ...dialogueFromAudio(turns).map(item => ({ ...item, id: nextId() }))]
+    try { store({ messages: next, summary: "", revision: revision + 1 }) }
+    catch { throw new Error("save_failed") }
+    messages.value = next
+    revision++
+    summary = ""
+    feedback.value = ""
+  }, processing ? (file, active) => processing.transcribeFile(file, active) : undefined)
 
-function workspace() {
-  if (!url || checking.value) return
-  if (!UIWebViewNode.supported) { browser(); return }
-  checking.value = true
-  state.value = "Открываю рабочее место…"
-  const view = UIWebViewNode({ url, externalLinks: "block" }).style({ width: "100%", flexGrow: 1, flexShrink: 1 })
-  const back = () => {
-    checking.value = false
-    state.value = ""
+  const input = UIInput().style({
+    height: 44, px: 12, flexBasis: 0, flexGrow: 1, enterKey: "send",
+    borderRadius: 12, border: "1px solid " + ink.fieldBorder, bgColor: ink.surface,
+    placeholder: "Реплика", placeholderColor: ink.textMuted, fontSize: 16,
+    $focused: { borderColor: ink.accent },
+  }).onFocus(() => chat.revealComposer()).onBlur(() => chat.cancelReveal()).onSubmit(value => {
+    send(value)
+    if (device.platform === "desktop" || device.platform === "web") {
+      setTimeout(() => { if (!closed && !selection.isActive()) input.focus() }, 0)
+    }
+  }).named("chat-input")
+
+  function send(value = input.value) {
+    const text = value.trim()
+    if (!text) return
+    append([{ speaker: speaker.value, text }])
+    input.value = ""
+    setTimeout(chat.scrollToEnd, 0)
+  }
+
+  const selection = messageSelection(() => messages.value, (text, turnIds) => {
+    questions.value = [...questions.value, { id: nextId(), text, turnIds }]
+    feedback.value = ""
+    persist()
+  }, () => input.blur())
+
+  function editMessage(message: Message) {
+    const edit = field("Реплика")
+    const manual = questions.value.find(question => !question.suggested
+      && question.turnIds.length === 1 && question.turnIds[0] === message.id)
+    const question = field("Вопрос", "Что уточнить?", true)
+    const selected = signal(message.speaker)
+    edit.input.value = message.text
+    question.input.value = manual?.text ?? ""
+    edit.input.named("edit-message-text")
+    question.input.named("edit-message-question")
+    Router.push(page([
+      heading("Реплика"),
+      UIRow(...([0, 1] as const).map(index => smallButton(
+        speakerName(index, names.value), () => { selected.value = index }, () => selected.value === index,
+      ).named("assign-speaker-" + index))).style({ gap: 6, flexWrap: "wrap" }),
+      edit.node,
+      question.node,
+      action("Готово", () => {
+        const text = edit.input.value.trim()
+        if (!text) return
+        if (text !== message.text || selected.value !== message.speaker) {
+          messages.value = messages.value.map(item => item.id === message.id
+            ? { ...item, text, speaker: selected.value } : item)
+          revision++
+          summary = ""
+          questions.value = questions.value.flatMap(item => {
+            if (!item.turnIds.includes(message.id)) return [item]
+            if (item.suggested && !item.note && !item.agreement && !item.answer) return []
+            return [{ ...item, suggested: false, resolved: false, agreement: item.agreement
+              ? { ...item.agreement, confirmed: [false, false] as [boolean, boolean] } : undefined }]
+          })
+        }
+        const value = question.input.value.trim()
+        if (value !== (manual?.text ?? "")) {
+          questions.value = questions.value.filter(item => item.id !== manual?.id)
+          if (value) questions.value = [...questions.value, {
+            id: manual?.id ?? nextId(), text: value, turnIds: [message.id], note: manual?.note,
+          }]
+        }
+        persist()
+        edit.input.blur()
+        question.input.blur()
+        Router.pop()
+      }).named("save-message"),
+    ], () => Router.pop()))
+  }
+
+  function apply(analysis: Analysis) {
+    const ids = new Set(messages.value.map(item => item.id))
+    const previous = questions.value
+    const kept = previous.filter(question => !question.suggested)
+    const seen = new Set<string>()
+    const generated = analysis.questions.flatMap(question => {
+      if (!Array.isArray(question?.turnIds) || question.turnIds.length !== 2
+        || question.turnIds[0] === question.turnIds[1] || !question.turnIds.every(id => ids.has(id))
+        || typeof question.question !== "string" || !question.question.trim()) return []
+      const text = question.question.trim()
+      const key = JSON.stringify([question.turnIds, text])
+      if (seen.has(key)) return []
+      seen.add(key)
+      const existing = previous.find(item => item.text === text
+        && item.turnIds.length === 2 && item.turnIds.every((id, index) => id === question.turnIds[index]))
+      if (existing) return kept.includes(existing) ? [] : [existing]
+      return [{ id: nextId(), text, turnIds: [...question.turnIds], suggested: true }]
+    })
+    const answered = previous.filter(item => item.suggested && (item.note || item.agreement || item.answer)
+      && !generated.includes(item))
+    questions.value = [...kept, ...generated, ...answered]
+    summary = analysis.summary
+    persist()
+  }
+
+  async function review() {
+    if (pending || closed) return
+    send()
+    const snapshot = messages.value
+    if (!snapshot.length) { feedback.value = "Добавьте реплику."; return }
+    const currentRevision = revision
+    const source = snapshot.map(({ id, text, speaker: slot, startMs, endMs }) => ({
+      id, text, startMs, endMs, speakerId: slot === null ? undefined : String(slot),
+    }))
+    const demo = analyzeExample(source, currentRevision)
+    if (demo) {
+      apply(demo)
+      feedback.value = demo.questions.length ? "" : "Вопросов нет."
+      return
+    }
+    if (!processing) {
+      const limit = Math.min(14, source.length)
+      const step = source.length / limit
+      const excerpt = Array.from({ length: limit }, (_, index) => source[Math.floor((index + 0.5) * step)])
+      summary = excerpt.map(turn => turn.text).join("\n\n")
+      if (persist()) Router.push(page([
+        heading("Краткое изложение", 31),
+        caption("Черновик из исходных реплик."),
+        ...excerpt.map(turn => demoRow(turn.text, () => {
+          Router.pop()
+          chat.jump({ id: turn.id, text: turn.text, turnIds: [turn.id] })
+        })),
+      ], () => Router.pop()))
+      return
+    }
+    feedback.value = "Разбираем…"
+    pending = true
+    try {
+      if (!(await processing.prepare()).analysis) throw new Error("Unavailable")
+      if (closed || revision !== currentRevision) return
+      const result = await processing.analyze(source, currentRevision)
+      if (closed || revision !== currentRevision) return
+      const ids = new Set(source.map(turn => turn.id))
+      if (result.revision !== currentRevision || typeof result.summary !== "string"
+        || !Array.isArray(result.summaryTurnIds) || !result.summaryTurnIds.every(id => ids.has(id))
+        || !Array.isArray(result.questions)) throw new Error("Invalid result")
+      apply(result)
+      feedback.value = result.questions.length ? "" : "Вопросов нет."
+    } catch {
+      if (!closed && revision === currentRevision) feedback.value = "Разбор недоступен."
+    } finally {
+      pending = false
+    }
+  }
+
+  function editNames() {
+    const fields = [field("Участник 1", "Имя", true), field("Участник 2", "Имя", true)] as const
+    fields.forEach(item => item.input.style({ maxLength: 32 }))
+    fields[0].input.value = names.value[0]
+    fields[1].input.value = names.value[1]
+    Router.push(page([
+      heading("Участники"),
+      fields[0].node,
+      fields[1].node,
+      action("Готово", () => {
+        names.value = [fields[0].input.value.trim(), fields[1].input.value.trim()]
+        persist()
+        fields.forEach(item => item.input.blur())
+        Router.pop()
+      }),
+    ], () => Router.pop()))
+  }
+
+  function openAudio() {
+    audio.suspend()
+    const back = () => {
+      if (!audio.leave()) {
+        toast("Остановите или отмените текущую операцию.")
+        return
+      }
+      Router.pop()
+      setTimeout(chat.scrollToEnd, 0)
+    }
+    Router.push(page([
+      heading("Аудио"),
+      audio.createView(),
+      action("К диалогу", back).named("audio-to-turns"),
+    ], back))
+  }
+
+  function loadExample(index: number) {
+    if (messages.value.length || input.value.trim()) return
+    const example = examples[index]
+    title.value = example.title
+    if (example.speakers) names.value = example.speakers
+    messages.value = example.lines.map(([slot, text], i) => ({
+      id: "example-" + index + "-" + i, speaker: slot, text,
+    }))
+    revision++
+    void review()
     Router.pop()
   }
-  view.onLoad(() => { state.value = "" })
-  view.onError(() => { state.value = "Не удалось открыть рабочее место." })
-  Router.push(page(UIColumn(
-    UIColumn(() => state.value ? [note(state.value)] : []).style({ px: 12, py: 5 }),
-    view,
-    button("Открыть в браузере", browser).named("browser-workspace"),
-  ).style({ flexGrow: 1, flexShrink: 1 }), back))
+
+  function showExamples() {
+    Router.push(page([
+      heading("Примеры"),
+      ...examples.map((example, index) =>
+        demoRow(example.title, () => loadExample(index)).named("example-" + index)),
+    ], () => Router.pop()))
+  }
+
+  const answer = (question: Question) => openAnswer(question, updated => {
+    questions.value = questions.value.map(item => item.id === updated.id ? updated : item)
+    persist()
+  })
+  const chat = timeline(() => ({ messages: messages.value, questions: questions.value, speakers: names.value }),
+    { editMessage, editQuestion: answer, follow: true, selection })
+  const tabs = meetingTabs(() => questions.value, chat.jump, answer, () => input.blur())
+
+  function back() {
+    if (selection.isActive()) { selection.clear(); return }
+    if (tabs.visible()) { tabs.close(); return }
+    if (saveFailed.value && !persist()) return
+    closed = true
+    input.blur()
+    audio.close()
+    Router.pop()
+  }
+
+  const topAction = { flexGrow: 1, px: 4 } as const
+
+  return frame(UIColumn(
+    UIRow(
+      UIColumn(
+        UIText(initial ? "Правка встречи" : "Новая встреча").style({ fontSize: 21, fontWeight: 600 }),
+        UIText(() => folderLabels(folders.value)).style({ fontSize: 13, color: ink.textMuted, lineClamp: 1 }),
+      ).style({ gap: 3, flexGrow: 1, flexBasis: 0 }),
+    ).style({ px: 16, pt: 10, pb: 5, gap: 6, alignItems: "center" }),
+    tabs.bar.style({ display: () => selection.isActive() ? "none" : "flex" }),
+    UIRow(
+      smallButton("Аудио", openAudio).style(topAction).named("open-audio-input"),
+      audio.canDictate ? smallButton(() => audio.listening() ? "Стоп" : "Слушать", audio.toggleLive)
+        .style(topAction) : null,
+      smallButton("Разбор", () => { void review() }).style(topAction).named("open-review"),
+      selection.button.style(topAction),
+      smallButton("Ещё", () => Router.push(page([
+        heading("Встреча"),
+        demoRow("Участники", editNames),
+        demoRow("Папки", () => chooseFolders(value => {
+          folders.value = value
+          persist()
+        }, folders.value)),
+      ], () => Router.pop()))).style(topAction).named("meeting-options"),
+    ).style({ px: 16, gap: 4, flexWrap: "wrap",
+      display: () => selection.isActive() || tabs.visible() ? "none" : "flex" }),
+    selection.toolbar,
+    UIColumn(() => messages.value.length ? [] : [
+      smallButton("Открыть пример", showExamples).named("open-examples"),
+    ]).style({ px: 16, pt: 7, alignItems: "flex-start",
+      display: () => tabs.visible() ? "none" : "flex" }),
+    tabs.body,
+    chat.node.style({ display: () => tabs.visible() ? "none" : "flex" }),
+    UIColumn(() => {
+      const status = feedback.value || audio.liveStatus()
+      return status ? [caption(status)] : []
+    }).style({ px: 16 }),
+    UIColumn(() => saveFailed.value ? [
+      caption("Не удалось сохранить встречу."),
+      smallButton("Повторить", () => { persist() }).style({ alignSelf: "flex-start" }),
+    ] : []).style({ px: 16, gap: 4 }),
+    UIColumn(
+      UIRow(
+        ...([0, 1] as const).map(index => smallButton(() => speakerName(index, names.value),
+          () => { speaker.value = index }, () => speaker.value === index).named("speaker-" + index)),
+      ).style({ gap: 4, flexWrap: "wrap" }),
+      UIRow(input, smallButton("Отправить", () => send(), () => true).named("send-message"))
+        .style({ gap: 6, alignItems: "flex-end" }),
+    ).style({ px: 12, pt: 6, pb: "comfort-bottom", gap: 5, borderTop: "1px solid " + ink.border,
+      display: () => selection.isActive() || tabs.visible() ? "none" : "flex" }),
+  ).style({ flexGrow: 1, flexShrink: 1 }), back)
 }
 
-const demoTurns = [
-  ["Судья", "Исследуем запись с камеры подъезда."],
-  ["Свидетель", "Я видел, что посетитель вышел через дверь со двора."],
-  ["Ответчик", "Посетитель вышел через главный вход. Другой двери он не открывал."],
-]
-function demonstration() {
-  Router.push(page(UIScrollable(UIColumn(
-    title("Учебное заседание", 33),
-    ...demoTurns.map(([speaker, text]) => UIColumn(
-      UIText(speaker).style({ color: colors.muted, fontSize: 14 }),
-      UIText(text).style({ color: colors.ink, fontSize: 17, lineHeight: "1.45em" }),
-    ).style({ gap: 4, p: 13, bgColor: "#FFFCF6", border: "1px solid " + colors.line, borderRadius: 10 })),
-    title("Вопрос для уточнения", 26),
-    note("Через какую дверь вышел посетитель?"),
-    note("Источники — реплики свидетеля и ответчика."),
-  ).style({ p: 18, gap: 13, width: "100%", maxWidth: 610 })).style({ flexGrow: 1 }), () => Router.pop()))
+function startApp(processing?: MeetingProcessing) {
+  Router.init(page([
+    homeIntro(),
+    action("Новая встреча", () => Router.push(compose(undefined, processing))).named("new-meeting"),
+    ...journalSections(entry => Router.push(compose(entry, processing)),
+      folder => Router.push(compose(undefined, processing, folder))),
+  ]))
 }
 
-Router.init(page(UIScrollable(UIColumn(
-  title("Судебное заседание"),
-  note("Запись, расшифровка и разбор по исходным репликам."),
-  url ? button("Открыть рабочее место", workspace, true).named("start-hearing") : note("Рабочее место подключается при публикации сборки."),
-  button("Учебное заседание", demonstration, !url).named("hearing-demo"),
-).style({ width: "100%", maxWidth: 610, p: 20, gap: 15 })).style({ flexGrow: 1 })))
+startApp()
