@@ -1,8 +1,9 @@
 import unittest
+from unittest.mock import Mock
 
 import numpy as np
 
-from engine import Voice, VoiceProfile, Word, dialogue, review_voice_boundaries
+from engine import SAMPLE_RATE, Transcriber, Voice, VoiceProfile, Word, dialogue, review_voice_boundaries
 
 
 class SpeakerBoundaryTests(unittest.TestCase):
@@ -59,6 +60,22 @@ class SpeakerBoundaryTests(unittest.TestCase):
         profiles[2] = profiles[1]
         self.assertEqual([turn["speakerId"] for turn in review_voice_boundaries(turns, profiles.__getitem__)],
                          ["0", "1", "1"])
+
+    def test_two_participant_limit_does_not_force_a_split_in_a_monologue(self):
+        transcriber = Transcriber.__new__(Transcriber)
+        transcriber.diarizer = Mock()
+        transcriber.two_speaker_diarizer = Mock()
+        samples = np.zeros(3 * SAMPLE_RATE)
+        spans = [(0, 0, len(samples))]
+        detected = transcriber.diarizer.process.return_value
+        detected.sort_by_start_time.return_value = [Voice(0, 3, 0)]
+        self.assertEqual(transcriber.detect_voices(samples, spans), [Voice(0, 3, 0)])
+        transcriber.two_speaker_diarizer.process.assert_not_called()
+
+        detected.sort_by_start_time.return_value = [Voice(0, 1, 0), Voice(1, 2, 1), Voice(2, 3, 2)]
+        capped = transcriber.two_speaker_diarizer.process.return_value
+        capped.sort_by_start_time.return_value = [Voice(0, 1, 0), Voice(1, 3, 1)]
+        self.assertEqual(transcriber.detect_voices(samples, spans), [Voice(0, 1, 0), Voice(1, 3, 1)])
 
 
 if __name__ == "__main__":

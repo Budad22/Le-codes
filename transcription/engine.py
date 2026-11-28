@@ -442,21 +442,29 @@ class Transcriber:
             model=str(models / "3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx"),
             num_threads=threads,
         )
-        config = sherpa_onnx.OfflineSpeakerDiarizationConfig(
-            segmentation=sherpa_onnx.OfflineSpeakerSegmentationModelConfig(
-                pyannote=sherpa_onnx.OfflineSpeakerSegmentationPyannoteModelConfig(
-                    model=str(models / "sherpa-onnx-pyannote-segmentation-3-0" / "model.onnx"),
-                    window_shift_ratio=0.1,
-                ),
-                num_threads=threads,
+        self.segmentation_config = sherpa_onnx.OfflineSpeakerSegmentationModelConfig(
+            pyannote=sherpa_onnx.OfflineSpeakerSegmentationPyannoteModelConfig(
+                model=str(models / "sherpa-onnx-pyannote-segmentation-3-0" / "model.onnx"),
+                window_shift_ratio=0.1,
             ),
+            num_threads=threads,
+        )
+        self.diarizer = self.make_diarizer(-1)
+
+    def make_diarizer(self, speaker_count):
+        config = sherpa_onnx.OfflineSpeakerDiarizationConfig(
+            segmentation=self.segmentation_config,
             embedding=self.embedding_config,
-            clustering=sherpa_onnx.FastClusteringConfig(num_clusters=-1, threshold=0.5),
+            clustering=sherpa_onnx.FastClusteringConfig(num_clusters=speaker_count, threshold=0.5),
             min_duration_on=0.15, min_duration_off=0.25,
         )
         if not config.validate():
             raise RuntimeError("Check the diarization model paths in MEETING_MODELS")
-        self.diarizer = sherpa_onnx.OfflineSpeakerDiarization(config)
+        return sherpa_onnx.OfflineSpeakerDiarization(config)
+
+    @cached_property
+    def two_speaker_diarizer(self):
+        return self.make_diarizer(2)
 
     @cached_property
     def embeddings(self):
@@ -489,10 +497,17 @@ class Transcriber:
                     words.append(Word(segment.start + offset, segment.end + offset, segment.text))
         return words
 
+    def detect_voices(self, samples, mapping):
+        segments = self.diarizer.process(samples).sort_by_start_time()
+        # The meeting has two participant slots. Only constrain the model after
+        # it has detected more than two voices, so a monologue can remain one.
+        if len({segment.speaker for segment in segments}) > 2:
+            segments = self.two_speaker_diarizer.process(samples).sort_by_start_time()
+        return original_voices(segments, mapping)
+
     def diarized_dialogue(self, samples: np.ndarray, words: list[Word]) -> list[dict]:
         compacted, mapping = compact_for_diarization(samples, words)
-        detected = self.diarizer.process(compacted).sort_by_start_time()
-        voices = original_voices(detected, mapping)
+        voices = self.detect_voices(compacted, mapping)
         established = {voice.speaker for voice in voices if voice.end - voice.start >= 0.85}
         if len(established) < 2:
             voices = separated_speech(samples, self.embeddings) or voices
@@ -505,8 +520,7 @@ class Transcriber:
         alternatives = []
         for edge in (0.12, 0.22):
             audio, spans = compact_for_diarization(samples, words, silence_edge=edge)
-            different = self.diarizer.process(audio).sort_by_start_time()
-            alternative = dialogue(words, original_voices(different, spans))
+            alternative = dialogue(words, self.detect_voices(audio, spans))
             speakers = {turn.get("speakerId") for turn in alternative}
             if len(speakers) != 2 or None in speakers or interrupted_speech_blocks(alternative):
                 return turns
