@@ -137,6 +137,16 @@ test("a recorded address and its explicit correction cite the original turns", a
   assert.deepEqual((await run("У меня также есть дача, дом 19.")).disagreements, [])
 })
 
+test("Latin and Cyrillic spellings of the same house suffix do not create two addresses", async () => {
+  const report = await analyzeHearing({ tasks: ["disagreements"], turns: [
+    { id: 1, speakerId: "А", text: "В анкете указан дом 17A." },
+    { id: 2, speakerId: "Б", text: "Ошибка в индексе. В адресе дом 17А." },
+  ] }, async () => ({ disagreements: [
+    { turnIds: [1, 2], askTurnIds: [2], question: "Какой номер дома в анкете?" },
+  ] }))
+  assert.deepEqual(report.disagreements, [])
+})
+
 test("a receipt question checks whether and when the paper copy actually arrived", async () => {
   const receiptTurns = [
     { id: 1, speakerId: "Участник", text: "Повестку не получал, пришло только СМС." },

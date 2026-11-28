@@ -74,3 +74,35 @@ export const acceptanceCases = cases.map(([id, lines, ids, pattern]) => ({
     ? "Участник 1" : index === lines.length - 1 ? "Участник 2" : "Суд" })),
   expected: { disagreements: ids ? [{ ids, pattern, ask: ids }] : [] },
 }))
+
+const procedure = [
+  "Председательствующий просит стороны соблюдать порядок выступлений. Секретарь сверяет поступившие материалы с перечнем и передаёт указатель.",
+  "Стороны подают письменные заявления. Суд принимает заявления для дальнейшего рассмотрения и переходит к следующему материалу.",
+  "Представлена дополнительная справка, оригинал которой будет обозреваться после завершения объяснений. О приобщении суд сообщит отдельно.",
+  "Председательствующий приглашает следующего участника. Тот уточняет только свою роль и по существу предыдущего вопроса пояснений не даёт.",
+  "Секретарь проверяет перечень приложений и номера листов. Стороны указывают, что дополнительных ходатайств по данному вопросу нет.",
+]
+
+function longHearing() {
+  const turns = []
+  const disagreements = []
+  const add = (text, speakerId = "Суд", role = "судья") => turns.push({ id: turns.length + 1, speakerId, role, text })
+  add("Квитанцию о залоге по делу я подписал утром до осмотра.", "Участник П", "свидетель")
+  for (const id of ["sealer", "transfer-place", "exact-count", "who-was-present", "quantity-floor"]) {
+    for (const text of procedure) add(text)
+    add("Суд переходит к следующему самостоятельному эпизоду.")
+    const sample = acceptanceCases.find(entry => entry.id === id)
+    const offset = turns.length
+    for (const turn of sample.turns) add(turn.text, turn.speakerId, null)
+    for (const issue of sample.expected.disagreements) {
+      const ids = issue.ids.map(turnId => turnId + offset)
+      disagreements.push({ ids, pattern: issue.pattern, ask: ids })
+    }
+  }
+  add("Возвращаюсь к квитанции о залоге. Эту квитанцию подписали вечером, после окончания осмотра.", "Участник Р", "свидетель")
+  const ids = [1, turns.length]
+  disagreements.push({ ids, pattern: "квитанц|залог|когда|подпис", ask: ids })
+  return { id: "long-multiple-and-distant", turns, expected: { disagreements } }
+}
+
+export const longCases = [longHearing()]

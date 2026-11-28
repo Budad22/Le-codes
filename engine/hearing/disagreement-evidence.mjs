@@ -15,6 +15,13 @@ function canonicalHouse(number) {
   return number.replace(/[ABEKMHOPCTYX]$/u, letter => cyrillicLetters[latinLetters.indexOf(letter)])
 }
 
+export function compatibleHouseLabels(left, right, question) {
+  if (!/номер дома|дом\p{L}*|адрес|литер|анкет/iu.test(question)) return false
+  const a = houseNumber(left)
+  const b = houseNumber(right)
+  return Boolean(a && b && a !== b && canonicalHouse(a) === canonicalHouse(b))
+}
+
 export function recordedAddressCorrections(turns, questionOnly) {
   const cards = []
   for (let index = 1; index < turns.length; index++) {
@@ -55,14 +62,14 @@ export function clarifyQuestion(left, right, question) {
 }
 
 const amountQuestion = /сколько|количеств|сумм|значени|масса|массу|(?<!\p{L})вес/iu
-const amount = /(?<![\p{L}\p{N}.,])(?:(не меньше|не менее|как минимум|не больше|не более|как максимум)\s+)?(\d+(?:[.,]\d+)?)\s+(копи|комплект|килограмм|грамм|рубл|штук|лист|экземпляр|пап|метр|литр)\p{L}*(?![\p{L}\p{N}])/iu
+const amount = /(?<![\p{L}\p{N}.,+−-])(?:(не меньше|не менее|как минимум|не больше|не более|как максимум)\s+)?([+−-]?\d+(?:[.,]\d+)?)\s+(копи|комплект|килограмм|грамм|рубл|штук|лист|экземпляр|пап|метр|литр)\p{L}*(?![\p{L}\p{N}])/iu
 
 function quantity(text) {
   if ((text.match(/\d+(?:[.,]\d+)*/gu) ?? []).length !== 1) return undefined
   const match = text.match(amount)
   if (!match) return undefined
   const [, bound, raw, unit] = match
-  const value = Number(raw.replace(",", "."))
+  const value = Number(raw.replace(",", ".").replace("−", "-"))
   if (!Number.isFinite(value)) return undefined
   const minimum = !bound || /меньше|менее|минимум/iu.test(bound) ? value : -Infinity
   const maximum = !bound || minimum === -Infinity ? value : Infinity

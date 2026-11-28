@@ -1,5 +1,5 @@
 import prompts from "./prompts.json" with { type: "json" }
-import { clarifyQuestion, compatibleQuantities, recordedAddressCorrections } from "./disagreement-evidence.mjs"
+import { clarifyQuestion, compatibleHouseLabels, compatibleQuantities, recordedAddressCorrections } from "./disagreement-evidence.mjs"
 
 const kinds = new Set(["объяснения", "показания", "ходатайство", "доказательство", "решение суда", "ход заседания"])
 const roles = new Set(["судья", "секретарь", "истец", "ответчик", "третье лицо", "представитель",
@@ -50,7 +50,7 @@ function line(turn, labels) {
     role: turn.role ?? "роль неизвестна", text: turn.text })
 }
 
-function slices(turns, labels) {
+function slices(turns, labels, limit, overlap) {
   const result = []
   let start = 0
   while (start < turns.length) {
@@ -58,13 +58,13 @@ function slices(turns, labels) {
     let size = 0
     while (end < turns.length) {
       const length = line(turns[end], labels).length
-      if (size + length > 3100 && end > start) break
+      if (size + length > limit && end > start) break
       size += length
       end++
     }
     result.push(turns.slice(start, end))
     if (end === turns.length) break
-    start = Math.max(start + 1, end - 3)
+    start = Math.max(start + 1, end - overlap)
   }
   return result
 }
@@ -87,21 +87,33 @@ function evidenceIndex(turns) {
 
 function earlierEvidence(window, turns, positions, byTerm) {
   const start = positions.get(window[0].id)
+  const texts = new Set(window.map(turn => turn.text))
   const selected = new Set()
   let remaining = 850
-  const termsInWindow = terms(window.map(turn => turn.text).join(" "))
   const matches = new Map()
-  for (const term of termsInWindow) {
-    const occurrences = byTerm.get(term)
-    if (occurrences.length > 40) continue
-    for (const index of occurrences) {
-      if (index < start - 3) matches.set(index, (matches.get(index) ?? 0) + 1)
+  for (const current of window) {
+    const related = new Map()
+    for (const term of terms(current.text)) {
+      const occurrences = byTerm.get(term)
+      if (occurrences.length > 40) continue
+      const weight = 1 / Math.sqrt(occurrences.length)
+      for (const index of occurrences) {
+        if (index >= start - 3 || texts.has(turns[index].text)) continue
+        const pair = related.get(index) ?? { count: 0, score: 0 }
+        pair.count++
+        pair.score += weight
+        related.set(index, pair)
+      }
+    }
+    for (const [index, { count, score }] of related) {
+      if (count >= 2 && score > (matches.get(index) ?? 0)) matches.set(index, score)
     }
   }
-  for (const [index, count] of [...matches].sort((a, b) => b[1] - a[1] || b[0] - a[0])) {
-    if (count < 2 || selected.size === 3) break
+  for (const [index] of [...matches].sort((a, b) => b[1] - a[1] || b[0] - a[0])) {
+    if (selected.size === 3) break
     const turn = turns[index]
-    if (turn.text.length + 100 > remaining) continue
+    if (texts.has(turn.text) || turn.text.length + 100 > remaining) continue
+    texts.add(turn.text)
     selected.add(index)
     remaining -= turn.text.length + 100
   }
@@ -246,15 +258,16 @@ export async function analyzeHearing(body, complete, { reviewDisagreements = fal
   const positions = new Map(input.turns.map((turn, index) => [turn.id, index]))
   const transcript = new Map(input.turns.map(turn => [turn.id, turn]))
   const names = new Map([...labels].map(([speakerId, label]) => [label, speakerId]))
-  const windows = slices(input.turns, labels)
-  const byTerm = input.tasks.includes("disagreements") && windows.length > 1 ? evidenceIndex(input.turns) : undefined
   const report = { summary: [], disagreements: [], rejected: 0 }
   for (const task of input.tasks) {
+    const disagreementTask = task === "disagreements"
+    const windows = disagreementTask ? slices(input.turns, labels, 1900, 4) : slices(input.turns, labels, 3100, 3)
+    const byTerm = disagreementTask && windows.length > 1 ? evidenceIndex(input.turns) : undefined
     const unique = new Map()
-    const corrections = task === "disagreements" ? recordedAddressCorrections(input.turns, questionOnly) : []
+    const corrections = disagreementTask ? recordedAddressCorrections(input.turns, questionOnly) : []
     for (const card of corrections) unique.set(JSON.stringify([undefined, card.turnIds]), card)
     for (const window of windows) {
-      const turns = task === "disagreements" && byTerm
+      const turns = byTerm
         ? [...earlierEvidence(window, input.turns, positions, byTerm), ...window] : window
       const messages = hearingMessages(turns, task, labels)
       const raw = await complete(messages, task)
@@ -265,7 +278,7 @@ export async function analyzeHearing(body, complete, { reviewDisagreements = fal
         if (unique.has(JSON.stringify([item.kind, item.turnIds]))) return false
         if (task === "summary") return true
         const [left, right] = item.turnIds.map(id => transcript.get(id).text)
-        return !compatibleQuantities(left, right, item.question)
+        return !compatibleQuantities(left, right, item.question) && !compatibleHouseLabels(left, right, item.question)
       })
       const verified = task === "disagreements" && reviewDisagreements && candidates.length
         ? await reviewQuestions(turns, candidates, complete) : candidates

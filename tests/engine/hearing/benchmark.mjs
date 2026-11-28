@@ -1,7 +1,7 @@
 import { appendFile, readFile } from "node:fs/promises"
 import { parseArgs } from "node:util"
 import { hearingInference } from "../../../engine/remote/meeting-server.mjs"
-import { acceptanceCases } from "./acceptance-cases.mjs"
+import { acceptanceCases, longCases } from "./acceptance-cases.mjs"
 import { cases as examples } from "./cases.mjs"
 import { blindReviewCases, reviewCases } from "./review-cases.mjs"
 
@@ -12,8 +12,8 @@ const { values } = parseArgs({ options: {
   task: { type: "string" }, reportOnly: { type: "boolean" }, review: { type: "boolean" },
 } })
 if (!values.output) throw Error("Provide --output with a JSONL path")
-const suites = { primary: examples, review: reviewCases, blind: blindReviewCases, acceptance: acceptanceCases }
-if (!Object.hasOwn(suites, values.suite)) throw Error("Choose primary, review, blind or acceptance")
+const suites = { primary: examples, review: reviewCases, blind: blindReviewCases, acceptance: acceptanceCases, long: longCases }
+if (!Object.hasOwn(suites, values.suite)) throw Error("Choose a suite: " + Object.keys(suites).join(", "))
 const cases = values.cases ? JSON.parse(await readFile(values.cases, "utf8")) : suites[values.suite]
 const tasks = values.task ? [values.task] : ["summary", "disagreements"]
 const adapterIds = {}
