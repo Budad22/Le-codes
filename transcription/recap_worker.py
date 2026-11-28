@@ -14,6 +14,8 @@ from lecodes_worker import LeCodesClient
 
 log = logging.getLogger("lecodes-recap")
 CHUNK_SIZE = 6500
+HEARING_MODEL = "Qwen3-4B-Instruct-2507-Q4_K_M.gguf"
+LEGACY_MODEL = "qwen2.5-1.5b-instruct-q4_k_m.gguf"
 SYSTEM = (
     "Составь краткий связный пересказ всего судебного разговора на русском языке. "
     "Сохраняй ход разговора: что обсуждали сначала, какие доводы или ответы прозвучали, "
@@ -81,9 +83,15 @@ class LocalModel:
         return result
 
 
-def wait_for_model(origin, model_dir):
+def subprocess_env():
+    return {name: value for name, value in os.environ.items()
+            if name not in {"ASR_WORKER_TOKEN", "MEETING_ASR_TOKEN"}}
+
+
+def wait_for_model(origin, model_dir, model_name, *, threads=4, startup_timeout=None):
     ready = origin.rstrip("/") + "/health"
     process = None
+    deadline = time.monotonic() + startup_timeout if startup_timeout else None
     while True:
         try:
             with urlopen(ready, timeout=3) as response:
@@ -93,25 +101,66 @@ def wait_for_model(origin, model_dir):
             pass
         if model_dir is not None and (process is None or process.poll() is not None):
             binary = model_dir / "server.path"
-            model = model_dir / "qwen2.5-1.5b-instruct-q4_k_m.gguf"
+            model = model_dir / model_name
             if binary.is_file() and model.is_file():
                 executable = Path(binary.read_text(encoding="utf-8").strip())
-                child_env = {name: value for name, value in os.environ.items()
-                             if name not in {"ASR_WORKER_TOKEN", "MEETING_ASR_TOKEN"}}
-                with (model_dir / "inference.log").open("ab") as logs:
+                port = urlsplit(origin).port or 80
+                log_name = "inference-hearing.log" if model_name == HEARING_MODEL else "inference.log"
+                with (model_dir / log_name).open("ab") as logs:
+                    model_args = ["--reasoning", "off"] if model_name == HEARING_MODEL else []
                     process = subprocess.Popen([
-                        str(executable), "-m", str(model), "--host", "127.0.0.1", "--port", "18802",
-                        "--ctx-size", "8192", "--threads", "4", "--parallel", "1", "--gpu-layers", "0",
-                    ], stdout=logs, stderr=logs, env=child_env,
+                        str(executable), "-m", str(model), "--host", "127.0.0.1", "--port", str(port),
+                        "--ctx-size", "8192", "--threads", str(threads), "--parallel", "1", "--gpu-layers", "0",
+                        *model_args,
+                    ], stdout=logs, stderr=logs, env=subprocess_env(),
                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        if deadline is not None and time.monotonic() >= deadline:
+            if process is not None and process.poll() is None:
+                process.terminate()
+            raise TimeoutError("Recap model startup timed out")
         time.sleep(3)
+
+
+def hearing_recap(entrypoint, origin, transcript):
+    return subprocess.run(
+        ["node", str(entrypoint), origin],
+        input=transcript, text=True, encoding="utf-8", stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        timeout=365, check=True, env=subprocess_env(),
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    ).stdout.strip()
+
+
+def select_summarizer(model_dir):
+    legacy_origin = os.environ.get("MEETING_RECAP_URL", "http://127.0.0.1:18802")
+
+    def summarize_short(transcript):
+        infer = LocalModel(legacy_origin)
+        wait_for_model(legacy_origin, model_dir, LEGACY_MODEL)
+        return recap(transcript, infer)
+
+    if model_dir:
+        entrypoint = model_dir / "hearing-recap" / "transcription" / "hearing_recap.mjs"
+        if entrypoint.is_file() and (model_dir / HEARING_MODEL).is_file():
+            origin = "http://127.0.0.1:18807"
+            try:
+                wait_for_model(origin, model_dir, HEARING_MODEL,
+                               threads=max(2, min(6, (os.cpu_count() or 4) // 2)), startup_timeout=30)
+                log.info("SudPom court recap ready")
+
+                def summarize(transcript):
+                    if len(transcript) <= 200 and "\n" not in transcript:
+                        return summarize_short(transcript)
+                    return hearing_recap(entrypoint, origin, transcript)
+
+                return summarize
+            except OSError as error:
+                log.warning("Court recap model unavailable (%s)", type(error).__name__)
+    return summarize_short
 
 
 def run(api, key, model_dir=None):
     client = LeCodesClient(api, key, "src/meeting/recap.server.ts#")
-    origin = os.environ.get("MEETING_RECAP_URL", "http://127.0.0.1:18802")
-    infer = LocalModel(origin)
-    wait_for_model(origin, model_dir)
+    summarize = select_summarizer(model_dir)
     log.info("SudPom recap worker ready")
     while True:
         lease = uuid4().hex
@@ -125,8 +174,8 @@ def run(api, key, model_dir=None):
             time.sleep(2)
             continue
         try:
-            result = recap(job["transcript"], infer)
-        except (OSError, ValueError, KeyError, IndexError) as error:
+            result = summarize(job["transcript"])
+        except (OSError, ValueError, KeyError, IndexError, subprocess.SubprocessError) as error:
             log.warning("Recap job %s failed (%s)", job["id"], type(error).__name__)
             result = ""
         for attempt in range(5):

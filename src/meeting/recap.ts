@@ -1,7 +1,11 @@
 import type { Message } from "./dialogue"
 import { queueRecap, recapResult, releaseRecap } from "./recap.server"
 
-export const modelRecapVersion = 100
+export const modelRecapVersion = 101
+
+export function isModelRecapVersion(version?: number) {
+  return version === 100 || version === modelRecapVersion
+}
 
 export async function summarizeWithModel(messages: readonly Message[]): Promise<string | undefined> {
   const transcript = messages.map(({ text, speaker }) => {

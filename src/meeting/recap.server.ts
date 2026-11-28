@@ -46,7 +46,7 @@ export async function claimRecap(token: string, lease: string) {
 
 export async function finishRecap(token: string, id: number, lease: string, result: string) {
   verifyWorker(token)
-  if (result.length > 3000) throw new ApiError(400, "recap_too_long")
+  if (result.length > 10_000) throw new ApiError(400, "recap_too_long")
   await ordered("recap-queue", () => db.recapJob.where({ id, lease, state: "running" }).updateMany({
     state: result.trim() ? "done" : "failed", transcript: "", result: result.trim(),
   }))
