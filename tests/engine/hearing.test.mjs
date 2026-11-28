@@ -29,7 +29,9 @@ test("one hearing recap and a question to a single person with two separate cite
       { turnIds: [40, 40], askTurnIds: [40], question: "В какое время передали ключи?" },
     ] }
   })
-  assert.deepEqual(report.summary.map(item => item.turnIds), [[10], [20]])
+  assert.deepEqual(report.summary.map(item => item.turnIds), [[10], [20], [30], [40]])
+  assert.match(report.summary[3].text, /передали в 10:00/u)
+  assert.doesNotMatch(report.summary.map(item => item.text).join(" "), /11:00/u)
   assert.equal(report.rejected, 5)
   assert.deepEqual(report.disagreements, [{ turnIds: [40, 50], askTurnIds: [50], question: "В какое время передали ключи?" }])
   const review = questionsForReview(turns, { ...report, revision: 3 })
@@ -124,9 +126,47 @@ test("an open question or a quoted old decision cannot be reported as the new de
   ] }))
   assert.deepEqual(report.summary, [
     { kind: "ход заседания", turnIds: [1], text: "Суд рассмотрит вопрос после перерыва." },
+    { kind: "объяснения", turnIds: [3], text: "Защита — «Зачитываю решение другого суда. Суд постановил отказать в иске.»" },
     { kind: "ход заседания", turnIds: [4], text: "Суд удалился в совещательную комнату." },
   ])
   assert.equal(report.rejected, 3)
+})
+
+test("the recap recovers quoted testimony from a paragraph that mixed it with a ruling", async () => {
+  const source = [
+    { id: 1, speakerId: "Эксперт", role: "эксперт", text: "Образец измеряли лабораторным прибором." },
+    { id: 2, speakerId: "Судья", role: "судья", text: "Суд приобщает письменное заключение." },
+  ]
+  const report = await analyzeHearing({ turns: source, tasks: ["summary"] }, async () => ({ summary: [{
+    kind: "решение суда", turnIds: [1, 2],
+    text: "Эксперт назвал лабораторный прибор. Суд приобщил письменное заключение.",
+  }] }))
+  assert.deepEqual(report.summary, [
+    { kind: "объяснения", turnIds: [1], text: "Эксперт — «Образец измеряли лабораторным прибором.»" },
+    { kind: "решение суда", turnIds: [2], text: "Суд приобщает письменное заключение." },
+  ])
+})
+
+test("the longer recap checks paraphrases and falls back to their literal sources", async () => {
+  const source = Array.from({ length: 21 }, (_, index) => ({
+    id: index + 1, speakerId: "Свидетель", role: "свидетель", text: "Свидетель ответил на вопросы заседания.",
+  }))
+  source[0].text = "Я видел только копию, оригинал мне не показывали."
+  const report = await analyzeHearing({ turns: source, tasks: ["summary"] }, async (messages, task, opts) => {
+    assert.equal(task, "summary")
+    if (opts?.binary) {
+      assert.match(messages[1].content, /оригинал мне не показывали/u)
+      return "0"
+    }
+    const ids = messages[1].content.split("\n").map(item => JSON.parse(item).id)
+    return { summary: ids.includes(1) ? [
+      { kind: "показания", turnIds: [1], text: "Свидетель видел оригинал." },
+    ] : [] }
+  })
+  assert.deepEqual(report.summary, [
+    { kind: "показания", turnIds: [1], text: "Свидетель — «Я видел только копию, оригинал мне не показывали.»" },
+  ])
+  assert.equal(report.rejected, 1)
 })
 
 test("unanswered questions are omitted and a statement keeps its source role", async () => {
