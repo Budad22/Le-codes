@@ -51,7 +51,7 @@
       "tap": "open-audio-input"
     },
     {
-      "pick": "../../assets/examples/document-review.mp3",
+      "pick": "../fixtures/audio/document-review.mp3",
       "expect": {
         "text": "document-review.mp3"
       },
@@ -118,7 +118,7 @@
     { "tap": "screen-back" },
     { "tap": "audio-to-turns", "expect": { "text": "Открыть пример", "notText": "Эту правку нужно отбросить." } },
     { "tap": "open-audio-input", "expect": { "text": "Открыть черновик" } },
-    { "pick": "../../assets/examples/witness-motion.mp3", "tap": "import-audio",
+    { "pick": "../fixtures/audio/witness-motion.mp3", "tap": "import-audio",
       "expect": { "text": "Подрядчик подписал акт в 18:40.", "notText": "Эту правку нужно отбросить." }, "timeout": 10000 },
     { "tap": "message-draft-2", "expect": { "text": "Правка реплики" } },
     { "tap": "draft-speaker-1" },

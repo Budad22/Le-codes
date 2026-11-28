@@ -1,6 +1,7 @@
 import { analyzeExample, examples } from "./src/meeting/examples"
-import { analyzeHearingLocally, hearingSummaryVersion } from "./src/meeting/hearing-review"
+import { analyzeHearingLocally, hearingSummaryVersion, reconcileReviewQuestions } from "./src/meeting/hearing-review"
 import { protocolScreen } from "./src/ui/protocol"
+import { modelRecapVersion } from "./src/meeting/recap"
 import { dialogueForReview, dialogueFromAudio } from "./src/meeting/dialogue"
 import type { Message, Question, Speaker } from "./src/meeting/dialogue"
 import type { Analysis, MeetingProcessing } from "./src/contracts/meeting-engine"
@@ -71,6 +72,11 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
 
   const readProtocol = () => ({ messages: messages.value, questions: questions.value, speakers: names.value,
     summary, summaryVersion })
+  function saveModelRecap(text: string) {
+    summary = text
+    summaryVersion = modelRecapVersion
+    persist()
+  }
   function rememberAudio(name?: string) {
     audioName.value = name
     persist()
@@ -88,7 +94,7 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
       if (!audio.applyDraft(draft => saveReview([
         ...messages.value, ...draft.map(item => ({ ...item, id: nextId() })),
       ], revision + 1))) return false
-      Router.replace(protocolScreen(readProtocol, answer))
+      Router.replace(protocolScreen(readProtocol, answer, saveModelRecap))
       return true
     }, () => openAudio(true)))
   }
@@ -179,26 +185,7 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
   }
 
   function apply(analysis: Analysis, next: Message[]) {
-    const ids = new Set(next.map(item => item.id))
-    const previous = questions.value
-    const kept = previous.filter(question => !question.suggested)
-    const seen = new Set<string>()
-    const generated = analysis.questions.flatMap(question => {
-      if (!Array.isArray(question?.turnIds) || (question.turnIds.length < 1 || question.turnIds.length > 2)
-        || new Set(question.turnIds).size !== question.turnIds.length || !question.turnIds.every(id => ids.has(id))
-        || typeof question.question !== "string" || !question.question.trim()) return []
-      const text = question.question.trim()
-      const key = JSON.stringify([question.turnIds, text])
-      if (seen.has(key)) return []
-      seen.add(key)
-      const existing = previous.find(item => item.text === text
-        && item.turnIds.length === question.turnIds.length && item.turnIds.every((id, index) => id === question.turnIds[index]))
-      if (existing) return kept.includes(existing) ? [] : [existing]
-      return [{ id: nextId(), text, turnIds: [...question.turnIds], suggested: true }]
-    })
-    const answered = previous.filter(item => item.suggested && (item.note || item.agreement || item.answer || item.resolved)
-      && !generated.includes(item))
-    const nextQuestions = [...kept, ...generated, ...answered]
+    const nextQuestions = reconcileReviewQuestions(analysis, next, questions.value, nextId)
     try {
       store({ messages: next, questions: nextQuestions, summary: analysis.summary,
         summaryVersion: hearingSummaryVersion, revision: analysis.revision })
@@ -223,7 +210,7 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
     if (closed) return
     send()
     if (!messages.value.length) { feedback.value = "Добавьте реплику."; return }
-    if (summary || saveReview(messages.value, revision)) Router.push(protocolScreen(readProtocol, answer))
+    if (summary || saveReview(messages.value, revision)) Router.push(protocolScreen(readProtocol, answer, saveModelRecap))
   }
 
   function editNames() {
@@ -301,7 +288,7 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
     }
     Router.push(page([
       heading("Примеры"),
-      caption("Учебные заседания с синтетическими аудиозаписями."),
+      caption("Фрагменты реальных заседаний с диалогом и вопросами."),
       ...examples.map((example, index) => UIColumn(
         demoRow(example.title, () => loadExample(index)).named("example-" + index),
         smallButton(() => playing.value === index ? "Остановить" : "Слушать запись", () => play(index))

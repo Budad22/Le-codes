@@ -13,14 +13,14 @@ function workerToken() {
   throw new ApiError(503, "asr_not_configured")
 }
 
-function verifyWorker(provided: string) {
+export function verifyWorker(provided: string) {
   const expected = workerToken()
   let diff = provided.length ^ expected.length
   for (let i = 0; i < expected.length; i++) diff |= expected.charCodeAt(i) ^ (provided.charCodeAt(i) || 0)
   if (diff !== 0) throw new ApiError(403, "invalid_worker_key")
 }
 
-function device() {
+export function device() {
   if (request.session === undefined) throw new ApiError(401, "device_required")
   return request.session
 }

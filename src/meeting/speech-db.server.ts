@@ -13,4 +13,13 @@ const AudioTransfer = model({
   expiresAt: t.float(),
   owner: t.string(),
 })
-export const db = defineDb({ SpeechJob, AudioTransfer })
+const RecapJob = model({
+  owner: t.int(),
+  key: t.string(),
+  createdAt: t.float(),
+  state: t.string(),
+  transcript: t.string().default(""),
+  lease: t.string().default(""),
+  result: t.string().default(""),
+})
+export const db = defineDb({ SpeechJob, AudioTransfer, RecapJob })

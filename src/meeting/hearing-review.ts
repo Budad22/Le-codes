@@ -1,4 +1,5 @@
 import type { Analysis, Turn } from "../contracts/meeting-engine"
+import type { Message, Question } from "./dialogue"
 
 import { summarizeHearing } from "./hearing-summary"
 
@@ -33,6 +34,33 @@ function matchValues(text: string, { pattern, normalize }: (typeof facts)[number
   return [...new Set(Array.from(text.matchAll(pattern), match => normalize(match[0])))]
 }
 
+export function reconcileReviewQuestions(
+  analysis: Analysis,
+  next: readonly Message[],
+  previous: readonly Question[],
+  nextId: () => string,
+): Question[] {
+  const ids = new Set(next.map(item => item.id))
+  const kept = previous.filter(question => !question.suggested)
+  const seen = new Set<string>()
+  const generated = analysis.questions.flatMap(question => {
+    if (!Array.isArray(question?.turnIds) || (question.turnIds.length < 1 || question.turnIds.length > 2)
+      || new Set(question.turnIds).size !== question.turnIds.length || !question.turnIds.every(id => ids.has(id))
+      || typeof question.question !== "string" || !question.question.trim()) return []
+    const text = question.question.trim()
+    const key = JSON.stringify([question.turnIds, text])
+    if (seen.has(key)) return []
+    seen.add(key)
+    const existing = previous.find(item => item.text === text
+      && item.turnIds.length === question.turnIds.length && item.turnIds.every((id, index) => id === question.turnIds[index]))
+    if (existing) return kept.includes(existing) ? [] : [existing]
+    return [{ id: nextId(), text, turnIds: [...question.turnIds], suggested: true }]
+  })
+  const answered = previous.filter(item => item.suggested && (item.note || item.agreement || item.answer || item.resolved)
+    && !generated.includes(item))
+  return [...kept, ...generated, ...answered]
+}
+
 export function analyzeHearingLocally(turns: readonly Turn[], revision: number): Analysis {
   const transcript = turns.filter(turn => turn.text.trim())
   const rows = transcript.map(turn => ({
@@ -59,6 +87,21 @@ export function analyzeHearingLocally(turns: readonly Turn[], revision: number):
     conflicts.push({ ids: turnIds, text: description + " В записи указаны " + values.join(" и ") + "." })
     questions.push({ turnIds, topic: fact.type, question: fact.question })
     covered.add(neighbor.turn.id)
+    covered.add(row.turn.id)
+  }
+
+  for (const [index, row] of rows.entries()) {
+    if (questions.length === 6) break
+    const previous = rows[index - 1]
+    if (!previous || covered.has(row.turn.id) || covered.has(previous.turn.id)) continue
+    if (!previous.turn.speakerId || !row.turn.speakerId || previous.turn.speakerId === row.turn.speakerId) continue
+    const group = /(?:с|у)\s+(?:вас|нас|них)\s+(?:двоих|троих|четверых|всех)/iu.test(previous.turn.text)
+    const single = /(?:с|у)\s+(?:него|неё|одного|одной)(?=[\s,.!?]|$)/iu.test(row.turn.text)
+      && /только/iu.test(row.turn.text)
+    if (!group || !single || !/аккаунт/iu.test(previous.turn.text + " " + row.turn.text)) continue
+    const turnIds = [previous.turn.id, row.turn.id] as const
+    questions.push({ turnIds, topic: "Аккаунты", question: "Чьи аккаунты учитывались в пополнениях?" })
+    covered.add(previous.turn.id)
     covered.add(row.turn.id)
   }
 

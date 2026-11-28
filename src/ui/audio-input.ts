@@ -19,6 +19,7 @@ const transcriptionErrors: Record<string, string> = {
   audio_too_long: "Запись длиннее 90 минут.",
   audio_too_large_contest: "Для записи больше 10 МБ выберите сжатую копию в OGG или MP3.",
   transcription_timeout: "Сервер не успел расшифровать запись. Попробуйте ещё раз.",
+  download_failed: "Не удалось получить аудио с LeCodes. Нажмите «Расшифровать», чтобы повторить.",
   contest_unavailable: "Расшифровка команды пока недоступна. Файл остался прикреплён.",
   audio_too_large_dev: "Для теста выберите файл до 10 МБ.",
   model_missing: "На компьютере ещё не подготовлены файлы модели.",

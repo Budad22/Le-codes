@@ -1,8 +1,10 @@
 import { protocolScreen } from "./protocol"
+import { modelRecapVersion } from "../meeting/recap"
 import { setAudioAttachment } from "../meeting/audio-attachments"
 import { loadHistory, persistHistory } from "../meeting/history"
 import type { Entry, Journal } from "../meeting/history"
-import { isOpenQuestion } from "../meeting/dialogue"
+import { dialogueForReview, isOpenQuestion } from "../meeting/dialogue"
+import { analyzeHearingLocally, hearingSummaryVersion, reconcileReviewQuestions } from "../meeting/hearing-review"
 import type { Question } from "../meeting/dialogue"
 import { meetingTabs, messageSelection, openAnswer, questionCard, questionFilter, smallButton, timeline } from "./dialogue"
 import { action, caption, demoRow, frame, heading, ink, page, sectionTitle } from "./notebook"
@@ -185,14 +187,40 @@ function showEntry(entry: Entry, edit: EditMeeting, startAt?: Question) {
     saveMeeting({ ...item, questions: [...item.questions, { id: "linked-" + sequence, text, turnIds }] })
   }, undefined, fontSize)
   const answer = (question: Question) => editAnswer(entry.id, question)
+  const more = signal(false)
   const chat = timeline(() => current.value, { startAt, selection, editQuestion: answer })
   const tabs = meetingTabs(() => current.value.questions, chat.jump, answer)
   const back = () => {
     if (selection.isActive()) selection.clear()
+    else if (more.value) more.value = false
     else if (!startAt && tabs.visible()) tabs.close()
     else Router.pop()
   }
-  const toolbarButton = { flexGrow: 1, px: 3 } as const
+
+  function openProtocol() {
+    more.value = false
+    const item = current.value
+    if (!item.summary && item.messages.length) {
+      const analysis = analyzeHearingLocally(dialogueForReview(item.messages), item.revision ?? 1)
+      let sequence = item.questions.length
+      const nextId = () => {
+        let id = "review-" + (++sequence)
+        while (item.questions.some(question => question.id === id)) id = "review-" + (++sequence)
+        return id
+      }
+      const questions = reconcileReviewQuestions(analysis, item.messages, item.questions, nextId)
+      try { saveMeeting({ ...item, questions, summary: analysis.summary, summaryVersion: hearingSummaryVersion }) }
+      catch { toast("Не удалось сохранить протокол."); return }
+    }
+    Router.push(protocolScreen(() => current.value, answer, summary => {
+      const latest = journal.value.entries.find(saved => saved.id === entry.id)
+      if (!latest) return
+      try { saveMeeting({ ...latest, summary, summaryVersion: modelRecapVersion }) }
+      catch { toast("Не удалось сохранить пересказ.") }
+    }))
+  }
+
+  const toolbarButton = { flexGrow: 1, px: 7 } as const
   return frame(UIColumn(
     UIRow(
       UIColumn(
@@ -206,23 +234,33 @@ function showEntry(entry: Entry, edit: EditMeeting, startAt?: Question) {
     selection.toolbar,
     tabs.body,
     chat.node.style({ display: () => tabs.visible() ? "none" : "flex" }),
+    UIColumn(
+      demoRow("Папки заседания", () => {
+        more.value = false
+        chooseFolders(selected => {
+          saveMeeting({ ...current.value, folders: selected })
+        }, current.value.folders)
+      }).named("move-meeting"),
+      deleteButton("Удалить заседание", () => {
+        more.value = false
+        confirmDeletion(
+          "Удалить заседание?",
+          "«" + current.value.title + "» исчезнет из всех папок вместе с её репликами и вопросами.",
+          () => update({ ...journal.value, entries: journal.value.entries.filter(item => item.id !== entry.id) }),
+        )
+      }).style({ justifyContent: "flex-start" }).named("delete-meeting"),
+    ).style({ mx: 12, mb: 6, px: 12, py: 4, borderRadius: 12, bgColor: ink.surface,
+      border: "1px solid " + ink.border,
+      display: () => more.value && !selection.isActive() && !tabs.visible() ? "flex" : "none" }),
     UIRow(
       smallButton("Править", () => edit(current.value), undefined, fontSize)
         .style(toolbarButton).named("edit-transcript"),
       selection.button.style(toolbarButton),
-      smallButton("Папки", () => chooseFolders(selected => {
-        saveMeeting({ ...current.value, folders: selected })
-      }, current.value.folders), undefined, fontSize).style(toolbarButton).named("move-meeting"),
-      smallButton("Протокол", () => Router.push(protocolScreen(() => current.value, answer)),
-        undefined, fontSize).style({
-        ...toolbarButton, display: () => current.value.summary ? "flex" : "none",
-      }).named("saved-protocol"),
-      deleteButton("Удалить", () => confirmDeletion(
-        "Удалить заседание?",
-        "«" + current.value.title + "» исчезнет из всех папок вместе с её репликами и вопросами.",
-        () => update({ ...journal.value, entries: journal.value.entries.filter(item => item.id !== entry.id) }),
-      ), fontSize).style(toolbarButton).named("delete-meeting"),
-    ).style({ px: 12, pt: 6, pb: "comfort-bottom", gap: 4,
+      smallButton("Протокол", openProtocol, () => true, fontSize)
+        .style(toolbarButton).named("saved-protocol"),
+      smallButton("Ещё", () => { more.value = !more.value }, () => more.value, fontSize)
+        .style(toolbarButton).named("saved-meeting-more"),
+    ).style({ px: 12, pt: 7, pb: "comfort-bottom", gap: 6,
       display: () => selection.isActive() || tabs.visible() ? "none" : "flex",
       borderTop: "1px solid " + ink.border }),
   ).style({ flexGrow: 1, flexShrink: 1 }), back, startAt ? "К вопросам" : "Назад")
