@@ -182,6 +182,17 @@ test("the recap preserves the stated reason for a restriction instead of inferri
   assert.equal(confirmed.summary[0].text, candidate)
 })
 
+test("the recap can preserve an actual request and an unavailable record with unknown roles", async () => {
+  const source = [
+    { id: 1, speakerId: "Голос 1", text: "Ранее судом были направлены два запроса." },
+    { id: 2, speakerId: "Голос 2", text: "Представить копию выписки не представляется возможным." },
+    { id: 3, speakerId: "Голос 1", text: "Суд направит ещё один запрос." },
+  ]
+  const report = await analyzeHearing({ turns: source, tasks: ["summary"] }, async () => ({ summary: [] }))
+  assert.deepEqual(report.summary.map(item => item.turnIds), [[1], [2]])
+  assert.ok(report.summary.every(item => item.kind === "доказательство"))
+})
+
 test("unanswered questions are omitted and a statement keeps its source role", async () => {
   const source = [
     { id: 1, speakerId: "Судья", role: "судья", text: "Где вы получили копию?" },

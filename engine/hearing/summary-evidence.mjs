@@ -68,13 +68,23 @@ export function supportedRestraintCause(text, sources) {
 
 const courtNextStep = /^(?:представьте|вызовем|направим|истребуем|вопрос .{1,130} (?:будет рассмотрен|обсудим)|суд рассмотрит|на обсуждение ставится вопрос)(?!\p{L})/iu
 const participantMotion = /^(?:прошу|ходатайствую|возражаю|поддерживаю представление)(?!\p{L})/iu
+const sentRequest = /^(?:ранее\s+)?суд(?:ом)?\s+[^.!?]{0,125}?(?:направил[аи]?|направлены)\s+(?:(?:два|две|несколько|\d+)\s+)?запрос/iu
+const evidenceLimit = /не представляется возможным|не располага(?:ет|ют)|отсутствуют сведения/iu
+const evidenceMaterial = /документ|выписк|справк|копи|сведени/iu
 
 export function missedProcedure(turns, covered) {
   const items = []
   for (const turn of turns) {
-    if (!turn.role || covered.has(turn.id) || quote.test(turn.text.trim())) continue
-    const court = turn.role === "судья"
+    if (covered.has(turn.id) || quote.test(turn.text.trim())) continue
     const parts = sentences(turn.text)
+    const evidence = parts.filter(sentence => sentRequest.test(sentence) ||
+      (evidenceLimit.test(sentence) && evidenceMaterial.test(sentence)))
+    if (evidence.length) {
+      items.push({ kind: "доказательство", text: `${turn.speakerId} — «${evidence.join(" ")}»`, turnIds: [turn.id] })
+      continue
+    }
+    if (!turn.role) continue
+    const court = turn.role === "судья"
     const selected = parts.filter(sentence => (court ? courtNextStep : participantMotion).test(sentence))
     if (!selected.length) continue
     const title = turn.role[0].toUpperCase() + turn.role.slice(1)
