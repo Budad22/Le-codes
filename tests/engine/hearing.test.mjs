@@ -67,6 +67,13 @@ test("speaker references can be inflected and cannot name a person outside the c
   assert.match(report.disagreements[0].question, /Допрошенный гражданин/u)
 })
 
+test("a question about a disputed fact can omit a repeated attribution to both sources", async () => {
+  const report = await analyzeHearing({ turns: [turns[2], turns[3]], tasks: ["disagreements"] }, async () => ({
+    disagreements: [{ turnIds: [30, 40], askTurnIds: [40], question: "Когда передали ключи по словам Говорящего 1 и Говорящего 2?" }],
+  }))
+  assert.equal(report.disagreements[0].question, "Когда передали ключи?")
+})
+
 test("the offline hearing recap attributes requests and confirmed orders to their source", () => {
   const recap = extractHearingSummary([
     { id: 1, speakerId: "Защитник", role: "защитник", text: "Прошу отложить заседание." },
@@ -111,6 +118,54 @@ test("optional verification can remove a suggestion but cannot introduce a new p
   }, { reviewDisagreements: true })
   assert.equal(calls, 3)
   assert.deepEqual(report.disagreements.map(card => card.turnIds), [[40, 50]])
+})
+
+test("a recorded address and its explicit correction cite the original turns", async () => {
+  const addressTurns = [
+    { id: 12, speakerId: "Суд", text: "В заявлении указан адрес ответчика, дом 19Б." },
+    { id: 13, speakerId: "Суд", text: "В чём ошибка?" },
+    { id: 15, speakerId: "Ответчик", text: "В адресе. Дом 19." },
+  ]
+  const run = text => analyzeHearing({ turns: [...addressTurns.slice(0, 2), { ...addressTurns[2], text }],
+    tasks: ["disagreements"] }, async () => ({ disagreements: [] }), { reviewDisagreements: true })
+  assert.deepEqual((await run(addressTurns[2].text)).disagreements, [{
+    turnIds: [12, 15], askTurnIds: [15], question: "Какой номер дома в указанном адресе верный: 19Б или 19?",
+  }])
+  assert.deepEqual((await run("В адресе. Дом 19Б.")).disagreements, [])
+  assert.deepEqual((await run("Ошиблись в адресе истца. Дом 19.")).disagreements, [])
+  assert.deepEqual((await run("В адресе дом 19?")).disagreements, [])
+  assert.deepEqual((await run("У меня также есть дача, дом 19.")).disagreements, [])
+})
+
+test("a receipt question checks whether and when the paper copy actually arrived", async () => {
+  const receiptTurns = [
+    { id: 1, speakerId: "Участник", text: "Повестку не получал, пришло только СМС." },
+    { id: 2, speakerId: "Суд", text: "Есть расписка о вручении бумажной повестки.", role: "судья" },
+  ]
+  const ask = "Какой формат повестки указан в расписке?"
+  const complete = async (_messages, _task, options) => options?.binary ? "1" : { disagreements: [
+    { turnIds: [1, 2], askTurnIds: [1], question: ask },
+  ] }
+  const run = async turns => (await analyzeHearing({ turns, tasks: ["disagreements"] },
+    complete, { reviewDisagreements: true })).disagreements[0]
+  assert.deepEqual(await run(receiptTurns), { turnIds: [1, 2], askTurnIds: [1],
+    question: "Получали ли вы бумажную копию этого документа помимо СМС и, если получали, когда?" })
+  assert.equal((await run([receiptTurns[0], { ...receiptTurns[1], text: "Есть расписка о вручении бумажного решения." }])).question, ask)
+})
+
+test("bounds and exact numbers are compared without mixing units or subjects", async () => {
+  const complete = async () => ({ disagreements: [
+    { turnIds: [1, 2], askTurnIds: [1], question: "Какое количество указано?" },
+  ] })
+  const run = async (left, right) => (await analyzeHearing({ tasks: ["disagreements"], turns: [
+    { id: 1, speakerId: "А", text: left }, { id: 2, speakerId: "Б", text: right },
+  ] }, complete)).disagreements.length
+  assert.equal(await run("Передали не менее 3 копий.", "Передали 4 копии."), 0)
+  assert.equal(await run("В грузе не более 20 килограммов.", "В грузе 18 килограммов."), 0)
+  assert.equal(await run("Передали не менее 3 копий.", "Передали 2 копии."), 1)
+  assert.equal(await run("В грузе не более 20 килограммов.", "В грузе 24 килограмма."), 1)
+  assert.equal(await run("Передали не менее 3 копий.", "Передали 4 папки."), 1)
+  assert.equal(await run("У первого участника не более 3 копий.", "У первого 2 копии, у второго 1."), 1)
 })
 
 test("the hearing HTTP route uses the requested model and keeps the original evidence IDs", async t => {

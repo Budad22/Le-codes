@@ -1,4 +1,5 @@
 import prompts from "./prompts.json" with { type: "json" }
+import { clarifyQuestion, compatibleQuantities, recordedAddressCorrections } from "./disagreement-evidence.mjs"
 
 const kinds = new Set(["объяснения", "показания", "ходатайство", "доказательство", "решение суда", "ход заседания"])
 const roles = new Set(["судья", "секретарь", "истец", "ответчик", "третье лицо", "представитель",
@@ -243,12 +244,15 @@ export async function analyzeHearing(body, complete, { reviewDisagreements = fal
   const input = hearingInput(body)
   const labels = speakerLabels(input.turns)
   const positions = new Map(input.turns.map((turn, index) => [turn.id, index]))
+  const transcript = new Map(input.turns.map(turn => [turn.id, turn]))
   const names = new Map([...labels].map(([speakerId, label]) => [label, speakerId]))
   const windows = slices(input.turns, labels)
   const byTerm = input.tasks.includes("disagreements") && windows.length > 1 ? evidenceIndex(input.turns) : undefined
   const report = { summary: [], disagreements: [], rejected: 0 }
   for (const task of input.tasks) {
     const unique = new Map()
+    const corrections = task === "disagreements" ? recordedAddressCorrections(input.turns, questionOnly) : []
+    for (const card of corrections) unique.set(JSON.stringify([undefined, card.turnIds]), card)
     for (const window of windows) {
       const turns = task === "disagreements" && byTerm
         ? [...earlierEvidence(window, input.turns, positions, byTerm), ...window] : window
@@ -256,11 +260,21 @@ export async function analyzeHearing(body, complete, { reviewDisagreements = fal
       const raw = await complete(messages, task)
       const { items, rejected } = hearingItems(raw, turns, task, labels)
       report.rejected += rejected
-      const verified = task === "disagreements" && reviewDisagreements && items.length
-        ? await reviewQuestions(turns, items, complete) : items
+      for (const item of items) item.turnIds.sort((a, b) => positions.get(a) - positions.get(b))
+      const candidates = items.filter(item => {
+        if (unique.has(JSON.stringify([item.kind, item.turnIds]))) return false
+        if (task === "summary") return true
+        const [left, right] = item.turnIds.map(id => transcript.get(id).text)
+        return !compatibleQuantities(left, right, item.question)
+      })
+      const verified = task === "disagreements" && reviewDisagreements && candidates.length
+        ? await reviewQuestions(turns, candidates, complete) : candidates
       for (const item of verified) {
-        item.turnIds.sort((a, b) => positions.get(a) - positions.get(b))
         const key = JSON.stringify([item.kind, item.turnIds])
+        if (task === "disagreements") {
+          const [left, right] = item.turnIds.map(id => transcript.get(id).text)
+          item.question = clarifyQuestion(left, right, item.question)
+        }
         if (!unique.has(key)) unique.set(key, item)
       }
     }
