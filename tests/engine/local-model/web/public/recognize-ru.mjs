@@ -98,7 +98,7 @@ export function attribute(words, segments, duration) {
       const endMs = Math.round(1000 * Math.min(duration, Math.max(0, w.end - delay)))
       const uncertain = gap > 0.8
       let turn = turns[turns.length - 1]
-      if (!turn || turn.speakerId !== speakerId || startMs - turn.endMs > 1000 || turn.uncertain !== uncertain) {
+      if (!turn || turn.speakerId !== speakerId || startMs - turn.endMs > 1000) {
         turn = { id: turns.length + 1, speakerId, text: "", startMs, endMs, overlap: false, uncertain, reviewWords: [] }
         turns.push(turn)
       }
@@ -110,6 +110,7 @@ export function attribute(words, segments, duration) {
         else spoken.set(nearest, { first: turn, last: turn })
       }
       turn.overlap ||= overlap
+      turn.uncertain ||= uncertain
       if (assign && w.posteriorSum / w.text.length < 0.84) {
         const last = turn.reviewWords.at(-1)
         if (last && startMs - last.endMs <= 300) {
