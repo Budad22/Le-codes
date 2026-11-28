@@ -54,6 +54,18 @@ export function groundedAttribution(text, sources, labels) {
   return speaker + text.slice(named.length)
 }
 
+const restraint = /мер[аеуы]\s+пресечения|подписк[аеуи]\s+о\s+невыезде/iu
+const violationCause = /(?<!\p{L})(?:(не)\s+)?(?:из-за|в связи с|за)\s+наруш/iu
+
+export function supportedRestraintCause(text, sources) {
+  const cause = text.match(violationCause)
+  if (!cause || !restraint.test(text)) return true
+  return sources.some(turn => sentences(turn.text).some(sentence => {
+    const stated = sentence.match(violationCause)
+    return restraint.test(sentence) && stated && Boolean(stated[1]) === Boolean(cause[1])
+  }))
+}
+
 const courtNextStep = /^(?:представьте|вызовем|направим|истребуем|вопрос .{1,130} (?:будет рассмотрен|обсудим)|суд рассмотрит|на обсуждение ставится вопрос)(?!\p{L})/iu
 const participantMotion = /^(?:прошу|ходатайствую|возражаю|поддерживаю представление)(?!\p{L})/iu
 

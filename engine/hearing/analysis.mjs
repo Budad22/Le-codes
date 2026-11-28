@@ -2,7 +2,7 @@ import prompts from "./prompts.json" with { type: "json" }
 import { clarifyQuestion, compatibleHouseLabels, compatibleQuantities, recordedAddressCorrections,
   schedulingAvailability } from "./disagreement-evidence.mjs"
 import { authoredCourtSummary, courtDecisionClaim, courtDecisionSource, groundedAttribution, hearingStages,
-  missedProcedure } from "./summary-evidence.mjs"
+  missedProcedure, supportedRestraintCause } from "./summary-evidence.mjs"
 
 const kinds = new Set(["объяснения", "показания", "ходатайство", "доказательство", "решение суда", "ход заседания"])
 const roles = new Set(["судья", "секретарь", "истец", "ответчик", "третье лицо", "представитель",
@@ -215,7 +215,8 @@ function suggestedSummary(item, byId, labels) {
   const ids = idsOf(item?.turnIds, byId, 1, 8)
   if (!ids || !kinds.has(item.kind)) return undefined
   const sources = ids.map(id => byId.get(id))
-  if (!groundedText(item.text, sources, labels) || sources.every(source => questionOnly(source.text))) return undefined
+  if (!groundedText(item.text, sources, labels) || sources.every(source => questionOnly(source.text)) ||
+      !supportedRestraintCause(item.text, sources)) return undefined
   const stages = hearingStages(item.text)
   const hasStage = stages.length && sources.some(source =>
     hearingStages(source.text).some(stage => stages.includes(stage)))

@@ -169,6 +169,19 @@ test("the longer recap checks paraphrases and falls back to their literal source
   assert.equal(report.rejected, 1)
 })
 
+test("the recap preserves the stated reason for a restriction instead of inferring a violation", async () => {
+  const turn = { id: 1, speakerId: "Подсудимый", role: "подсудимый", text: "Я сообщил о мере пресечения. Подписку я не нарушал." }
+  const summarize = text => ({ summary: [{ kind: "объяснения", turnIds: [1], text }] })
+  const candidate = "Подсудимый сообщил, что мера пресечения назначена из-за нарушения подписки."
+  const report = await analyzeHearing({ turns: [turn], tasks: ["summary"] }, async () => summarize(candidate))
+  assert.equal(report.rejected, 1)
+  assert.match(report.summary[0].text, /не нарушал/u)
+  const explicit = { ...turn, text: "Мера пресечения назначена из-за нарушения подписки." }
+  const confirmed = await analyzeHearing({ turns: [explicit], tasks: ["summary"] }, async () => summarize(candidate))
+  assert.equal(confirmed.rejected, 0)
+  assert.equal(confirmed.summary[0].text, candidate)
+})
+
 test("unanswered questions are omitted and a statement keeps its source role", async () => {
   const source = [
     { id: 1, speakerId: "Судья", role: "судья", text: "Где вы получили копию?" },
