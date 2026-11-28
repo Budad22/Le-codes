@@ -48,6 +48,7 @@ export function protocolScreen(
   const checking = signal(false)
   const analysisStatus = signal("")
   const analysisServer = signal<TranscriptionConnection | null>(null)
+  const exampleRecap = computed(() => analyzeExample(dialogueForReview(read().messages), 1)?.summary)
   let started = false
 
   async function runAnalysis() {
@@ -88,14 +89,14 @@ export function protocolScreen(
     if (!data.summary || data.summaryVersion === hearingSummaryVersion || data.summaryVersion === modelRecapVersion) {
       return data.summary
     }
-    const turns = dialogueForReview(data.messages)
-    return (analyzeExample(turns, 1) ?? analyzeHearingLocally(turns, 1)).summary
+    return analyzeHearingLocally(dialogueForReview(data.messages), 1).summary
   })
   return page([
     heading("Краткий протокол", 33),
     UIColumn(() => pending.value ? [caption("Готовим пересказ всего диалога…")] : []),
     UIColumn(() => {
-      const recap = generated.value || (read().summaryVersion === modelRecapVersion ? summary.value : "")
+      const recap = exampleRecap.value || generated.value ||
+        (read().summaryVersion === modelRecapVersion ? summary.value : "")
       if (recap) return recap.split(/\n+/u).filter(Boolean).map(line => readingText(line))
       return summary.value ? summary.value.split(/\n{2,}/u).map(block => {
         const [title, ...points] = block.split("\n")
@@ -123,7 +124,7 @@ export function protocolScreen(
   ], back).onOpen(() => {
     void readHearingServer().then(connection => { analysisServer.value = connection })
     const data = read()
-    if (started || !data.messages.length || data.summaryVersion === modelRecapVersion) return
+    if (started || !data.messages.length || exampleRecap.value || data.summaryVersion === modelRecapVersion) return
     started = true
     pending.value = true
     void summarizeWithModel(data.messages).then(text => {
