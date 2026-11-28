@@ -6,6 +6,39 @@
 
 Откройте каталог `transcription` в корне репозитория. Используйте Python 3.12.
 
+### Windows CMD через SSH
+
+На своём компьютере откройте удалённый CMD. Подставьте логин и адрес Windows-сервера.
+
+```cmd
+ssh -t user@windows-server cmd.exe
+```
+
+На сервере перейдите в папку `transcription`. При первом запуске создайте окружение, установите зависимости и подготовьте модели.
+
+```cmd
+cd /d "C:\путь\к\Le-codes\transcription"
+py -3.12 -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements.txt
+.venv\Scripts\python.exe prepare_models.py
+.venv\Scripts\python.exe -c "import secrets; print(secrets.token_urlsafe(32))"
+```
+
+Сохраните выведенный ключ и используйте его при следующих запусках. Если на Windows-сервере с NVIDIA нет библиотек CUDA 12 и cuDNN 9, установите их в то же окружение.
+
+```cmd
+.venv\Scripts\python.exe -m pip install nvidia-cuda-runtime-cu12==12.9.79 nvidia-cublas-cu12==12.9.2.10 nvidia-cudnn-cu12==9.28.1.4
+```
+
+Для запуска на GPU перейдите в папку `transcription`, подставьте сохранённый ключ и оставьте SSH-сеанс открытым.
+
+```cmd
+set "MEETING_ASR_TOKEN=подставьте_свой_ключ"
+set "MEETING_ASR_DEVICE=cuda"
+set "HF_HUB_DISABLE_TELEMETRY=1"
+.venv\Scripts\python.exe start.py
+```
+
 ### Windows (PowerShell)
 
 ```powershell
@@ -42,7 +75,16 @@ python -m uvicorn server:app --host 127.0.0.1 --port 8765 --no-access-log
 
 Для GPU установите CUDA 12 и cuDNN 9 согласно [инструкциям Faster Whisper](https://github.com/SYSTRAN/faster-whisper#gpu). Для запуска на CPU задайте `MEETING_ASR_DEVICE=cpu`. При первом запуске загружается модель `turbo` (~1,6 ГБ). `MEETING_ASR_MODEL` принимает имя модели или путь к локальным весам. Если отдельный сервер не может скачать веса, перенесите проверенную папку модели с другой машины, задайте её путь в `MEETING_ASR_MODEL` и установите `HF_HUB_OFFLINE=1`. После подготовки весов сервис может работать без доступа к Hugging Face. Запускайте один процесс Uvicorn, чтобы модели и очередь не дублировались.
 
-Для телефона откройте сервис через HTTPS в своей сети. Например, на сервере с [Tailscale Serve](https://tailscale.com/docs/reference/tailscale-cli/serve) выполните `tailscale serve --bg 8765` и подключите телефон к тому же tailnet. В приложении откройте **Аудио → Сервер расшифровки**, введите HTTPS-адрес и значение `MEETING_ASR_TOKEN`. Затем выберите файл или нажмите **Записать → Стоп**. После расшифровки откроется краткий протокол.
+## Подключение телефона через Tailscale
+
+Оставьте сервер расшифровки запущенным. Во втором SSH-сеансе на этом же сервере настройте HTTPS через Tailscale Serve.
+
+```cmd
+tailscale serve --bg --https=8443 8765
+tailscale serve status
+```
+
+Подключите телефон к той же сети Tailscale. В LeCodes откройте **«Аудио» → «Сервер расшифровки»**, укажите HTTPS-адрес с портом `8443` из вывода команды и ключ `MEETING_ASR_TOKEN`. Нажмите **«Подключить»**, затем выберите файл или нажмите **«Записать» → «Стоп»**. После расшифровки откроется краткий протокол. [Справка Tailscale Serve](https://tailscale.com/docs/reference/tailscale-cli/serve)
 
 Сервис обрабатывает один файл за раз. Лимиты — 48 МБ и час записи. Сервер держит результат в памяти 10 минут для выдачи приложению. Исходное аудио используется только во время обработки. Реплики сохраняются в журнале на устройстве. Эта конфигурация отправляет запись на выбранный сервер, поэтому для конкурсного режима с полностью локальной обработкой нужна отдельная проверка требований.
 
