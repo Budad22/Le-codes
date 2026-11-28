@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { reviewSpeakerSegments } from "./local-model/web/public/refine-speakers.mjs"
+import { identifySeparatedVoices, reviewSpeakerSegments } from "./local-model/web/public/refine-speakers.mjs"
 import { attribute } from "./local-model/web/public/recognize-ru.mjs"
 
 test("speaker refinement preserves both original identifiers even for unmeasured turns", async () => {
@@ -29,4 +29,15 @@ test("an uncertain prefix stays with the same speaker's phrase", () => {
     ["Участник 2", "Завтра.", false],
   ])
   assert.ok(turns[1].startMs - turns[0].endMs > 23_000)
+})
+
+test("speaker evidence does not force a second cluster on the same voice", async () => {
+  const regions = [[0,16000],[24000,40000],[48000,64000]]
+  const audio = new Float32Array(68000)
+  audio.fill(1,24000,40000)
+  const oneVoice = await identifySeparatedVoices(audio, regions, async clip => clip[0] ? [.96,.28] : [1,0])
+  assert.equal(oneVoice, undefined)
+  const twoVoices = await identifySeparatedVoices(audio, regions, async clip => clip[0] ? [0,1] : [1,0])
+  assert.equal(twoVoices[0].speaker, twoVoices[2].speaker)
+  assert.notEqual(twoVoices[0].speaker, twoVoices[1].speaker)
 })

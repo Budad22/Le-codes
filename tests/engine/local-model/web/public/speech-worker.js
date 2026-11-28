@@ -3,7 +3,10 @@ const assets = new URL("./speech-assets/", self.location.href).href
 let recognize
 let attribute
 let diarize
-let reviewSpeakers
+let speakerReview
+let speechRegions
+let recognizeSpeech
+let diarizeWithoutLongPauses
 let transcribeTracks
 
 async function prepare() {
@@ -26,7 +29,7 @@ async function prepare() {
   diarize = createOfflineSpeakerDiarization(self.Module, {
     segmentation: { pyannote: { model: "./segmentation.onnx", windowShiftRatio: 0.5 } },
     embedding: { model: "./embedding.onnx" },
-    clustering: { numClusters: 2, threshold: 0.5 },
+    clustering: { numClusters: -1, threshold: 0.5 },
     minDurationOn: 0.3, minDurationOff: 0.5,
   })
   const speech = await import("./recognize-ru.mjs")
@@ -36,16 +39,28 @@ async function prepare() {
   recognize = await asr.prepareRecognizer(assets)
   attribute = speech.attribute
   const review = await import("./refine-speakers.mjs")
-  reviewSpeakers = await review.prepareSpeakerReview(assets, new Uint8Array(archive, range.offset, range.length))
+  speakerReview = await review.prepareSpeakerReview(assets, new Uint8Array(archive, range.offset, range.length))
+  const regions = await import("./speech-regions.mjs")
+  speechRegions = await regions.prepareSpeechRegions(assets)
+  recognizeSpeech = regions.recognizeSpeech
+  diarizeWithoutLongPauses = regions.diarizeWithoutLongPauses
 }
 
 async function transcribe(samples) {
-  const segments = await reviewSpeakers(samples, diarize.process(samples), fraction => {
-    self.postMessage({ progress: "Сопоставляю голоса · " + Math.round(100 * fraction) + "%" })
-  })
-  const words = await recognize(samples, fraction => {
+  const regions = await speechRegions(samples)
+  if (!regions.length) return []
+  const words = await recognizeSpeech(samples, regions, recognize, fraction => {
     self.postMessage({ progress: "Расшифровываю запись · " + Math.round(100 * fraction) + "%" })
   })
+  if (!words.length) return []
+  let segments = await diarizeWithoutLongPauses(samples, regions, audio =>
+    speakerReview.review(audio, diarize.process(audio), fraction => {
+      self.postMessage({ progress: "Сопоставляю голоса · " + Math.round(100 * fraction) + "%" })
+    }),
+  )
+  if (new Set(segments.map(segment => segment.speaker)).size < 2) {
+    segments = await speakerReview.separatedVoices(samples, regions) ?? segments
+  }
   return attribute(words, segments, samples.length / 16000)
 }
 
@@ -57,7 +72,8 @@ self.onmessage = async ({ data }) => {
     } else if (data.type === "transcribe") {
       let samples = data.samples
       if (data.channels) {
-        const turns = await transcribeTracks(data.channels, recognize, fraction => {
+        const turns = await transcribeTracks(data.channels, async (audio, progress) =>
+          recognizeSpeech(audio, await speechRegions(audio), recognize, progress), fraction => {
           self.postMessage({ progress: "Расшифровываю две дорожки · " + Math.round(100 * fraction) + "%" })
         })
         if (turns) { self.postMessage({ turns }); return }

@@ -84,7 +84,38 @@ export async function prepareSpeakerReview(assets, weights) {
       } finally { embedding.dispose() }
     } finally { x.dispose() }
   }
-  return (audio, input, progress) => reviewSpeakerSegments(audio, input, embed, progress)
+  return {
+    review: (audio, input, progress) => reviewSpeakerSegments(audio, input, embed, progress),
+    separatedVoices: (audio, regions) => identifySeparatedVoices(audio, regions, embed),
+  }
+}
+
+export async function identifySeparatedVoices(audio, regions, embed) {
+  // A short, reasonably isolated phrase gives an embedding for a real voice.
+  // Use this route only when both groups clearly differ on every such phrase.
+  if (regions.length < 2 || regions.length > 24 || regions.some(([start, end]) => end - start < 8800)) return
+  const measured = []
+  for (const [start, end] of regions) {
+    const clip = audio.subarray(start, Math.min(end, start + 8 * 16000))
+    const vector = await embed(clip)
+    if (!vector) return
+    measured.push(vector)
+  }
+  const labels = clusters(measured)
+  let within = 0, between = Infinity
+  for (let i = 0; i < measured.length; i++) {
+    for (let j = 0; j < i; j++) {
+      const gap = distance(measured[i], measured[j])
+      if (labels[i] === labels[j]) within = Math.max(within, gap)
+      else between = Math.min(between, gap)
+    }
+  }
+  if (!Number.isFinite(between) || between < 1 || between < within + .2) return
+  return regions.map(([start, end], i) => ({
+    start: Math.max(i ? regions[i - 1][1] : 0, start - 1920) / 16000,
+    end: Math.min(i + 1 < regions.length ? regions[i + 1][0] : audio.length, end + 1920) / 16000,
+    speaker: labels[i],
+  }))
 }
 
 export async function reviewSpeakerSegments(audio, input, embed, progress) {
