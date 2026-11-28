@@ -146,6 +146,80 @@ test("a date and time split across an unidentified speaker's turns stay linked",
   }])
 })
 
+test("an unfinished exchange cannot turn a proposal into an agreement", async () => {
+  const input = { tasks: ["summary"], turns: [
+    { id: 1, speakerId: "А", text: "Давайте привезём оригинал в четверг?" },
+    { id: 2, speakerId: "Б", text: "Если машину дадут… Нет, не обещаю." },
+    { id: 3, speakerId: "Б", text: "Уточню доступ к складу завтра." },
+  ] }
+  const report = await analyzeHearing(input, async () => ({ summary: [{
+    kind: "объяснения", text: "Участники договорились привезти оригинал в четверг.", turnIds: [1, 2],
+  }] }))
+  assert.equal(report.rejected, 1)
+  const text = report.summary.map(point => point.text).join("\n")
+  assert.doesNotMatch(text, /договорились/u)
+  assert.match(text, /четверг/u)
+  assert.match(text, /завтра/u)
+})
+
+test("the recap retains a marked gap instead of confirming an unreadable detail", async () => {
+  const turns = [{ id: 1, speakerId: "А", text: "Подпись на копии… [неразборчиво]." }]
+  const report = await analyzeHearing({ turns, tasks: ["summary"] }, async () => ({ summary: [{
+    kind: "доказательство", text: "На копии есть подпись.", turnIds: [1],
+  }] }))
+  assert.equal(report.rejected, 1)
+  assert.match(report.summary[0].text, /\[неразборчиво\]/u)
+  assert.doesNotMatch(report.summary[0].text, /есть подпись/u)
+})
+
+test("receipt counts are checked against what arrived and what the invoice listed", async () => {
+  const turns = [{ id: 1, speakerId: "А", text: "В накладной 14 коробок. Я получил восемь, точно." }]
+  const summary = text => ({ summary: [{ kind: "объяснения", turnIds: [1], text }] })
+  const unsound = await analyzeHearing({ turns, tasks: ["summary"] }, async () =>
+    summary("Участник получил в накладной 14 коробок, из них восемь — точно."))
+  assert.equal(unsound.rejected, 1)
+  assert.match(unsound.summary[0].text, /В накладной 14 коробок. Я получил восемь/u)
+  const sound = await analyzeHearing({ turns, tasks: ["summary"] }, async () =>
+    summary("В накладной было 14 коробок, а получил он восемь."))
+  assert.equal(sound.rejected, 0)
+})
+
+test("an empty model reply still yields a short coverage fallback", async () => {
+  const phrases = [
+    "Подлинник акта находится в городском архиве.",
+    "О времени встречи сведений не поступало.",
+    "Представитель передал копию квитанции секретарю.",
+    "Отправитель назвал номер платежа без даты.",
+    "В конце упомянули журнал регистрации.",
+  ]
+  const turns = phrases.map((text, index) => ({ id: index + 1, speakerId: "Участник 1", text }))
+  const report = await analyzeHearing({ turns, tasks: ["summary"] }, async () => ({ summary: [] }))
+  assert.equal(report.summary.length, 4)
+  assert.ok(report.summary.some(item => item.text.includes("архиве")))
+  assert.ok(report.summary.some(item => item.text.includes("журнал регистрации")))
+})
+
+test("interrupted long dialogue keeps the opening topic when the model retells only the ending", async () => {
+  const start = { id: 1, speakerId: "А", text: "Подлинник акта остался в городском архиве." }
+  const fillers = Array.from({ length: 22 }, (_, index) => ({
+    id: index + 2, speakerId: "Б", text: "Угу. Подождите секунду. Слышно?",
+  }))
+  const finish = [
+    "Заказ оплатили по квитанции.",
+    "Сумму сверят с банковской выпиской.",
+    "Подпись на приложении сейчас проверить не удалось.",
+    "Журнал пропусков принесут к пятнице.",
+    "О времени встречи сообщат завтра.",
+  ].map((text, index) => ({ id: index + 24, speakerId: "Б", text }))
+  const report = await analyzeHearing({ turns: [start, ...fillers, ...finish], tasks: ["summary"] }, async () => ({
+    summary: finish.slice(-3).map(turn => ({ kind: "объяснения", text: turn.text, turnIds: [turn.id] })),
+  }))
+  assert.match(report.summary[0].text, /подлинник.*архив/iu)
+  assert.match(report.summary.at(-1).text, /времени.*завтра/iu)
+  assert.ok(report.summary.some(point => /подпись.*не удалось/iu.test(point.text)))
+  assert.ok(report.summary.length <= 14)
+})
+
 test("the recap recovers quoted testimony from a paragraph that mixed it with a ruling", async () => {
   const source = [
     { id: 1, speakerId: "Эксперт", role: "эксперт", text: "Образец измеряли лабораторным прибором." },
@@ -259,6 +333,9 @@ test("a long hearing keeps a short timeline and can revisit an earlier topic", a
       [{ turnIds: [1, 20], askTurnIds: [20], question: "Когда подписали квитанцию о залоге?" }] : [] }
   })
   assert.equal(report.summary.length, 14)
+  assert.ok(report.summary.some(item => item.turnIds.includes(1)))
+  assert.ok(report.summary.some(item => item.turnIds.some(id => id >= 8 && id <= 12)))
+  assert.ok(report.summary.some(item => item.turnIds.includes(20)))
   assert.deepEqual(report.disagreements.map(item => item.turnIds), [[1, 20]])
 })
 

@@ -1,0 +1,18 @@
+{
+  "name": "Read a rough dialogue as a full recap without a main-thought label",
+  "steps": [
+    { "tap": "new-meeting" },
+    { "type": "chat-input", "text": "Так, ну, подлинник акта в архиве. В папке копия." },
+    { "tap": "send-message" },
+    { "tap": "speaker-1" },
+    { "type": "chat-input", "text": "Я сказал восемь тысяч. Оговорился, шесть тысяч по квитанции." },
+    { "tap": "send-message" },
+    { "tap": "speaker-0" },
+    { "type": "chat-input", "text": "Подпись я подтвердить не могу. Нужно проверить журнал." },
+    { "tap": "send-message" },
+    { "tap": "open-review", "expect": { "text": "Подлинник акта в архиве", "notText": "Основная мысль" } },
+    { "expect": { "text": "Шесть тысяч по квитанции", "notText": "восемь тысяч" } },
+    { "expect": { "text": "Подпись я подтвердить не могу" } },
+    { "expect": { "text": "Проверить журнал." } }
+  ]
+}

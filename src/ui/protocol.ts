@@ -4,7 +4,7 @@ import { analyzeExample } from "../meeting/examples"
 import { analyzeHearingLocally, hearingSummaryVersion } from "../meeting/hearing-review"
 import { findHearingDisagreements, mergeHearingFindings, readHearingServer } from "../meeting/hearing-analysis"
 import type { TranscriptionConnection } from "../meeting/transcription"
-import { isModelRecapVersion, modelRecapVersion, summarizeWithModel } from "../meeting/recap"
+import { modelRecapVersion, summarizeWithModel } from "../meeting/recap"
 import { questionCard, smallButton, timeline } from "./dialogue"
 import { caption, frame, heading, ink, page, readingText, sectionTitle } from "./notebook"
 
@@ -86,17 +86,17 @@ export function protocolScreen(
   }
   const summary = computed(() => {
     const data = read()
-    if (!data.summary || data.summaryVersion === hearingSummaryVersion || isModelRecapVersion(data.summaryVersion)) {
+    if (data.summary && (data.summaryVersion === hearingSummaryVersion || data.summaryVersion === modelRecapVersion)) {
       return data.summary
     }
-    return analyzeHearingLocally(dialogueForReview(data.messages), 1).summary
+    return data.messages.length ? analyzeHearingLocally(dialogueForReview(data.messages), 1).summary : ""
   })
   return page([
     heading("Краткий протокол", 33),
     UIColumn(() => pending.value ? [caption("Готовим пересказ всего диалога…")] : []),
     UIColumn(() => {
       const recap = exampleRecap.value || generated.value ||
-        (isModelRecapVersion(read().summaryVersion) ? summary.value : "")
+        (read().summaryVersion === modelRecapVersion ? summary.value : "")
       if (recap) return recap.split(/\n+/u).filter(Boolean).map(line => readingText(line))
       return summary.value ? summary.value.split(/\n{2,}/u).map(block => {
         const [title, ...points] = block.split("\n")

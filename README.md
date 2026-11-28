@@ -54,7 +54,7 @@ python tests/engine/local-model/prepare_speech.py
 ## Проверки
 
 ```powershell
-npx --yes lecodes-cli@2.14.8 test tests/ui/meeting.flow.json tests/ui/folder-audio.flow.json tests/ui/selection.flow.json tests/ui/audio-protocol.flow.json tests/ui/audio-files.flow.json tests/ui/example-audio.flow.json tests/ui/hearing-analysis.flow.json
+npx --yes lecodes-cli@2.14.8 test tests/ui/meeting.flow.json tests/ui/folder-audio.flow.json tests/ui/selection.flow.json tests/ui/audio-protocol.flow.json tests/ui/audio-files.flow.json tests/ui/example-audio.flow.json tests/ui/rough-protocol.flow.json tests/ui/hearing-analysis.flow.json
 node --test tests/engine/*.test.mjs
 ```
 

@@ -2,7 +2,7 @@ import prompts from "./prompts.json" with { type: "json" }
 import { clarifyQuestion, compatibleHouseLabels, compatibleQuantities, recordedAddressCorrections,
   schedulingAvailability } from "./disagreement-evidence.mjs"
 import { authoredCourtSummary, courtDecisionClaim, courtDecisionSource, groundedAttribution, hearingStages,
-  missedProcedure, supportedRestraintCause } from "./summary-evidence.mjs"
+  missedProcedure, supportedReceiptQuantity, supportedRestraintCause } from "./summary-evidence.mjs"
 
 const kinds = new Set(["объяснения", "показания", "ходатайство", "доказательство", "решение суда", "ход заседания"])
 const roles = new Set(["судья", "секретарь", "истец", "ответчик", "третье лицо", "представитель",
@@ -11,8 +11,8 @@ const tasks = new Set(Object.keys(prompts))
 const sentenceSegmenter = new Intl.Segmenter("ru", { granularity: "sentence" })
 const speakerReference = /говорящ(?:ий|его|ему|им|ем|ая|ей|ую)\s+(\d+)(?!\d)/giu
 const summaryLimit = 14
-const summaryPriority = { "решение суда": 5, "ходатайство": 4, "ход заседания": 3,
-  "доказательство": 2, "показания": 2, "объяснения": 1 }
+const summaryPriority = { "решение суда": 5, "ходатайство": 4, "доказательство": 3,
+  "показания": 3, "объяснения": 2, "ход заседания": 1 }
 const reviewInstruction = "Оцени две реплики как утверждения A и Б об обстоятельствах. Выбери цифру. " +
   "0 — оба могут быть истинными одновременно или спор не установлен. 1 — об одном событии и одном признаке они говорят противоположное. " +
   "Слова «не меньше пяти» не спорят с «семь». Утро и вечер могут описывать разные моменты. " +
@@ -127,24 +127,20 @@ function earlierEvidence(window, turns, positions, byTerm) {
   return [...selected].sort((a, b) => a - b).map(index => turns[index])
 }
 
-function conciseSummary(items) {
-  if (items.length <= summaryLimit) return items
-  const picked = new Set()
+function conciseSummary(items, limit = summaryLimit) {
+  if (items.length <= limit) return items
   const ranked = items.map((item, index) => [index, summaryPriority[item.kind]])
-    .sort((a, b) => b[1] - a[1] || b[0] - a[0])
-  const decisions = ranked.filter(([index]) => items[index].kind === "решение суда").slice(0, summaryLimit)
-  for (const [index] of decisions) picked.add(index)
-  if (picked.size === summaryLimit) return items.filter((_, index) => picked.has(index))
-  const important = ranked.filter(([, priority]) => priority === 4).slice(0, Math.max(0, 7 - picked.size))
-  for (const [index] of important) picked.add(index)
-  // Keep an overview across the hearing, even when several motions occurred close together.
-  const width = items.length / (summaryLimit - picked.size)
-  for (let start = 0; start < items.length && picked.size < summaryLimit; start += width) {
-    const choice = ranked.find(([index]) => index >= start && index < start + width && !picked.has(index))
+    .sort((a, b) => b[1] - a[1] || a[0] - b[0])
+  const picked = new Set([0, items.length - 1])
+  // Preserve a meaningful point in each part before filling the budget with procedural priorities.
+  for (let part = 0; part < 4 && picked.size < limit; part++) {
+    const start = Math.floor(part * items.length / 4)
+    const end = Math.floor((part + 1) * items.length / 4)
+    const choice = ranked.find(([index]) => index >= start && index < end && !picked.has(index))
     if (choice) picked.add(choice[0])
   }
   for (const [index] of ranked) {
-    if (picked.size === summaryLimit) break
+    if (picked.size === limit) break
     picked.add(index)
   }
   return items.filter((_, index) => picked.has(index))
@@ -211,12 +207,26 @@ function groundedText(text, sources, labels) {
   return facts(text.replace(speakerReference, "")).every(value => allowed.has(value))
 }
 
+const agreed = /^(?:(?:стороны|участники)\s+)?(?:договорились|согласовали)(?!\p{L})/iu
+const qualifiedReply = /\?|(?:^|[\s,.])(?:если|но|при условии|пока не|не обещаю|не согласен|не уверен[а]?)(?=[\s,.!?]|$)/iu
+const unreadable = /\[неразборчиво\]/iu
+const acknowledgesGap = /неразборчив|не чита|неясн|не удалось (?:разобрать|установить)|не слышно/iu
+
 function suggestedSummary(item, byId, labels) {
   const ids = idsOf(item?.turnIds, byId, 1, 8)
   if (!ids || !kinds.has(item.kind)) return undefined
   const sources = ids.map(id => byId.get(id))
-  if (!groundedText(item.text, sources, labels) || sources.every(source => questionOnly(source.text)) ||
-      !supportedRestraintCause(item.text, sources)) return undefined
+  const onlyQuestions = sources.every(source => questionOnly(source.text))
+  const proposedQuestion = onlyQuestions && sources.some(source => proposedAction.test(source.text)) &&
+    /предлож|спросил|поинтересовал|обсужда/iu.test(item.text)
+  if (!groundedText(item.text, sources, labels) || (onlyQuestions && !proposedQuestion) ||
+      !supportedRestraintCause(item.text, sources) || !supportedReceiptQuantity(item.text, sources)) return undefined
+  if (sources.some(source => unreadable.test(source.text)) && !acknowledgesGap.test(item.text)) return undefined
+  if (agreed.test(item.text.trim()) && !sources.some(source => {
+    const text = source.text.trim()
+    return !qualifiedReply.test(text) &&
+      (agreed.test(text) || /^(?:да[,\s]+)?соглас(?:ен|на|ны)[.!\s]*$/iu.test(text))
+  })) return undefined
   const stages = hearingStages(item.text)
   const hasStage = stages.length && sources.some(source =>
     hearingStages(source.text).some(stage => stages.includes(stage)))
@@ -232,12 +242,43 @@ function questionOnly(text) {
     [...sentenceSegmenter.segment(text)].every(({ segment }) => segment.trimEnd().endsWith("?"))
 }
 
-function summaryTurns(window) {
-  return window.filter((turn, index) => {
-    if (!questionOnly(turn.text)) return true
-    const answer = window[index + 1]
+const proposedAction = /^(?:а\s+)?(?:давайте|предлагаю|прошу)\s+/iu
+const summaryFiller = /^(?:(?:так|ну)[,\s]+)*(?:угу|ага|понятно|так|подождите(?: секунду)?|минуточку|секунду|(?:меня )?слышно)[.?!…\s]*$/iu
+const selfCorrection = /[.!?…]\s+(?:я\s+)?(?:оговорился|оговорилась|поправлюсь)[,.!…:\s]+/iu
+const noSummaryDetail = /^(?:свидетель|представитель|участник)\s+(?:ответил[а]? на вопросы(?: заседания)?|дал[а]? пояснения)[.!\s]*$/iu
+
+function summaryTurns(turns) {
+  const spoken = turns.flatMap(turn => {
+    const material = [...sentenceSegmenter.segment(turn.text)]
+      .map(({ segment }) => segment.trim()).filter(text => text && !summaryFiller.test(text)).join(" ")
+    if (!material) return []
+    const correction = selfCorrection.exec(material)
+    if (!correction) return [{ ...turn, text: material }]
+    const before = material.slice(0, correction.index + 1)
+    const parts = [...sentenceSegmenter.segment(before)].map(({ segment }) => segment.trim())
+    const after = material.slice(correction.index + correction[0].length).trim()
+    return [{ ...turn, text: [...parts.slice(0, -1), after].join(" ").trim() || material }]
+  })
+  return spoken.filter((turn, index) => {
+    if (!questionOnly(turn.text) || proposedAction.test(turn.text)) return true
+    const answer = spoken[index + 1]
     return answer && answer.speakerId !== turn.speakerId && !questionOnly(answer.text)
   })
+}
+
+function retainTimelineEdges(items, material) {
+  if (material.length < 3) return
+  const byId = new Map(material.map(turn => [turn.id, turn]))
+  const excerpts = extractHearingSummary(material).summary.filter(item =>
+    item.text.length <= 330 && !noSummaryDetail.test(byId.get(item.turnIds[0]).text))
+  if (excerpts.length < 3) return
+  for (const excerpt of [excerpts[0], excerpts[Math.floor(excerpts.length / 2)], excerpts.at(-1)]) {
+    const id = excerpt.turnIds[0]
+    const subject = terms(byId.get(id).text)
+    if (!items.some(item => item.turnIds.includes(id) && [...terms(item.text)].some(term => subject.has(term)))) {
+      items.push(excerpt)
+    }
+  }
 }
 
 function suggestedQuestion(item, byId, labels) {
@@ -320,17 +361,17 @@ export async function analyzeHearing(body, complete, { reviewDisagreements = fal
   const report = { summary: [], disagreements: [], rejected: 0 }
   for (const task of input.tasks) {
     const disagreementTask = task === "disagreements"
-    const reviewLongSummary = !disagreementTask && input.turns.length > 20
+    const material = disagreementTask ? input.turns : summaryTurns(input.turns)
+    const reviewLongSummary = !disagreementTask && material.length > 20
     const windows = disagreementTask ? slices(input.turns, labels, 1900, 4) :
-      slices(input.turns, labels, reviewLongSummary ? 1800 : 3100, 3)
+      slices(material, labels, reviewLongSummary ? 1800 : 2800, 3)
     const byTerm = disagreementTask && windows.length > 1 ? evidenceIndex(input.turns) : undefined
     const unique = new Map()
     const recover = new Set()
     const corrections = disagreementTask ? recordedAddressCorrections(input.turns, questionOnly) : []
     for (const card of corrections) unique.set(JSON.stringify([undefined, card.turnIds]), card)
     for (const window of windows) {
-      const turns = disagreementTask ? (byTerm
-        ? [...earlierEvidence(window, input.turns, positions, byTerm), ...window] : window) : summaryTurns(window)
+      const turns = byTerm ? [...earlierEvidence(window, input.turns, positions, byTerm), ...window] : window
       if (!turns.length) continue
       const messages = hearingMessages(turns, task, labels)
       const raw = await complete(messages, task)
@@ -370,7 +411,21 @@ export async function analyzeHearing(body, complete, { reviewDisagreements = fal
     }
     const field = task === "summary" ? "text" : "question"
     report[task] = [...unique.values()].sort((a, b) => positions.get(a.turnIds[0]) - positions.get(b.turnIds[0]))
-    if (task === "summary") report[task] = finishSummary(report[task], input.turns, positions, recover)
+    if (task === "summary") {
+      report[task] = finishSummary(report[task], input.turns, positions, recover)
+      const covered = new Set(report[task].flatMap(item => item.turnIds))
+      if (material.length && (!report[task].length ||
+          (material.length >= 4 && report[task].length <= 2 && covered.size * 2 < material.length))) {
+        const remaining = material.filter(turn => !covered.has(turn.id) && !noSummaryDetail.test(turn.text))
+        if (remaining.length) {
+          const excerpts = extractHearingSummary(remaining).summary.filter(item => item.text.length <= 330)
+          report[task].push(...conciseSummary(excerpts, 4))
+        }
+      }
+      if (input.turns.length > 20) retainTimelineEdges(report[task], material)
+      report[task].sort((a, b) => positions.get(a.turnIds[0]) - positions.get(b.turnIds[0]))
+      report[task] = conciseSummary(report[task])
+    }
     for (const item of report[task]) {
       item[field] = restoreHearingSpeakers(item[field], names)
     }

@@ -1,6 +1,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import { extractSummary } from "../../engine/expectations/summary.mjs"
+import { roughRecapCases } from "./hearing/rough-recap-cases.mjs"
 
 function summarize(reply) {
   return extractSummary([
@@ -89,7 +90,30 @@ test("the native protocol leaves a conditional agreement and an ambiguous date u
   assert.match(summary, /Дата заседания требует уточнения/u)
   assert.match(summary, /завтра и сегодня/u)
   assert.doesNotMatch(summary, /^Решения$/mu)
-  assert.deepEqual(summaryTurnIds, ["first", "second"])
+  assert.match(summary, /вызвать свидетеля/u)
+  assert.match(summary, /только если будет доступен/u)
+  assert.deepEqual(summaryTurnIds, ["first", "second", "proposal", "answer"])
+})
+
+test("the local recap keeps several topics, a correction and an exact ruling in a rough dialogue", async () => {
+  const { summarizeHearing } = await import("../../src/meeting/hearing-summary.ts")
+  const reference = roughRecapCases[0]
+  const { summary, summaryTurnIds } = summarizeHearing(reference.turns.map(turn => ({ ...turn, id: String(turn.id) })), [])
+  for (const fact of reference.expected) assert.match(summary, fact)
+  assert.doesNotMatch(summary, /основная мысль|главная мысль|8 тысяч/iu)
+  assert.deepEqual(summaryTurnIds, ["1", "2", "3", "5"])
+})
+
+test("the on-device recap keeps the start, middle and end of unstructured material", async () => {
+  const { summarizeHearing } = await import("../../src/meeting/hearing-summary.ts")
+  const turns = Array.from({ length: 12 }, (_, index) => ({
+    id: String(index), text: "В журнале отметка за день " + (index + 1) + ".",
+  }))
+  const { summary, summaryTurnIds } = summarizeHearing(turns, [])
+  assert.equal(summaryTurnIds.length, 6)
+  assert.equal(summaryTurnIds[0], "0")
+  assert.equal(summaryTurnIds.at(-1), "11")
+  assert.ok(summaryTurnIds.some(id => id === "4" || id === "7"), summary)
 })
 
 

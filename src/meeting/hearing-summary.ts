@@ -19,7 +19,8 @@ const discussion: readonly Rule[] = [
   [/^(?:суд\s+)?(?:исследуем|исследовали|исследовал|исследует)\s+(.+)$/iu, "Изучили $1"],
   [/^(?:суд\s+)?(?:рассматриваем|рассмотрели|рассмотрел|рассматривает)\s+(.+)$/iu, "Рассматривали $1"],
   [/^(?:я\s+)?прошу\s+(.+)$/iu, "Заявлена просьба $1"],
-  [/^(?:я\s+)?(?:представил[аи]?|передал[аи]?)\s+(.+)$/iu, "В заседании представили $1"],
+  [/^(?:я\s+)?(?:представил[аи]?|передал[аи]?)\s+(.+)$/iu, "Сообщили о передаче $1"],
+  [/^по\s+((?:журнал|квитанц|выписк|протокол|договор|накладн|запис)[^.!?]{0,70})$/iu, "Данные привели по $1"],
   [/^(?:представитель|истец|ответчик|свидетель)\s+(?:пояснил[а]?|сообщил[а]?|подтвердил[а]?)\s*,?\s*что\s+(.+)$/iu, "Сообщалось, что $1"],
 ]
 
@@ -29,32 +30,30 @@ const followUps: readonly Rule[] = [
   [/^(?:я\s+)?уточню\s+(.+)$/iu, "Уточнить $1"],
 ]
 
-const themes: readonly Rule[] = [
-  [/ходатайств/iu, "Обсуждалось ходатайство."],
-  [/вызов.{0,16}свидетел|извещени.{0,16}свидетел/iu, "Обсуждался вызов свидетеля."],
-  [/подпис.{0,30}акт|акт.{0,30}подпис/iu, "Обсуждалось подписание акта."],
-  [/запис[ьи].{0,18}(?:с камер|видео)|видеозапис/iu, "Обсуждалась видеозапись."],
-  [/(?:дата|время|когда|перенос|назнач).{0,35}(?:заседани|встреч)|(?:заседани|встреч).{0,35}(?:завтра|сегодня|дата|время|перенос)/iu,
-    "Обсуждались сроки следующего заседания."],
-  [/(?:сумм|стоимост|оплат|рубл)/iu, "Обсуждались расчёты."],
-  [/(?:документ|оригинал|доказательств)/iu, "Обсуждались материалы дела."],
-]
-
-const qualifiedDecision = /\?|(?:^|[\s,])(?:если|но|якобы|пока не|при условии|планиру[ею]т?)(?=[\s,.]|$)/iu
+const qualifiedDecision = /\?|(?:^|[\s,])(?:если|но|якобы|пока не|при условии|планиру[ею]т?|не уверен[а]?|возможно)(?=[\s,.]|$)/iu
 const agreement = /^(?:да[,. ]+)?(?:соглас(?:ен|на|ны)|согласовано|договорились|так и сделаем)[.!\s]*$/iu
 const proposal = /^(?:я\s+)?(?:предлагаю|предложили|давайте)\s+(.+)$/iu
 const scheduling = /(?:когда|дат[ау]|времен[ия]|час).{0,45}(?:заседани|встреч|слушани)|(?:заседани|встреч|слушани).{0,40}(?:когда|дат[ау]|времен[ия])/iu
 const relativeDates = /(?:^|[^а-яё])(послезавтра|сегодня|завтра)(?=$|[^а-яё])/giu
 const reservation = /^[\s—–-]*(?:но|однако|только если|при условии)(?=[\s,.!?]|$)/iu
-const greeting = /^(?:здравствуйте|добрый (?:день|вечер)|доброе утро|привет|меня слышно|хорошо (?:меня )?слышно|проверка связи)[.!?\s]*$/iu
-const filler = /^(?:да|нет|угу|ага|хорошо|понятно|ясно|спасибо|не знаю|согласен|согласна)[.!?\s]*$/iu
-const report = /^(?:я\s+)?(?:думаю|считаю|полагаю|говорю)(?:\s*,\s*(?:что\s+)?|\s+что\s+)(.+)$/iu
+const greeting = /^(?:здравствуйте|добрый (?:день|вечер)|доброе утро|привет|(?:меня )?слышно|хорошо (?:меня )?слышно|проверка связи|подождите(?: секунду)?|секунду|минуточку)[.!?…\s]*$/iu
+const filler = /^(?:да|нет|угу|ага|хорошо|понятно|ясно|спасибо|не знаю|согласен|согласна)[.!?…\s]*$/iu
+const briefAnswer = /^(?:да|нет)[.!…]*$/iu
+const correction = /^(?:я\s+)?(?:оговорился|оговорилась|поправлюсь)[,.!…\s]+/iu
+
+function spread(points: Point[], limit: number) {
+  if (points.length <= limit) return points
+  return Array.from({ length: limit }, (_, index) =>
+    points[Math.round(index * (points.length - 1) / (limit - 1))])
+}
 
 function shortStatement(text: string) {
   const clean = text.replace(/\s+/gu, " ").trim()
-  if (clean.length <= 145) return clean
-  const boundary = clean.lastIndexOf(" ", 140)
-  return clean.slice(0, boundary > 50 ? boundary : 140).trimEnd() + "…"
+  if (clean.length <= 175) return clean
+  const qualification = clean.match(/,\s+(?:но|однако|при условии)\s+.{5,95}$/iu)?.[0]
+  const limit = 169 - (qualification?.length ?? 0)
+  const boundary = clean.lastIndexOf(" ", limit)
+  return clean.slice(0, boundary > limit / 2 ? boundary : limit).trimEnd() + "…" + (qualification ?? "")
 }
 
 function sentence(text: string) {
@@ -75,49 +74,59 @@ export function summarizeHearing(turns: readonly Turn[], conflicts: readonly Poi
 
   function add(section: Section, text: string, ids: readonly string[]) {
     const key = text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "")
-    if (!key || text.length > 195 || seen.has(key) || sections[section].length === 2) return
+    if (!key || seen.has(key)) return
     seen.add(key)
     sections[section].push({ text, ids })
   }
 
   for (const { text, ids } of conflicts) add("Что уточнить", text, ids)
-  const topics = new Map<string, string>()
-  const shortExchange = turns.filter(turn => turn.text.trim()).length <= 3
-  let fallback: (Point & { tentative: boolean }) | undefined
-  let unanswered: Point | undefined
-  let previous: Turn | undefined
-  for (const turn of turns) {
-    const sentences = turn.text.split(/\n+|(?<=[.!?])\s+(?=[А-ЯЁ])/u)
-    for (const [index, item] of sentences.entries()) {
-      const text = item.trim().replace(/^(?:(?:ну|итак|значит)[,\s]+)+/iu, "")
-      if (!text) continue
-      const key = text.replace(/[.!?]+$/u, "")
-      for (const [pattern, label] of themes) {
-        if (pattern.test(key) && !topics.has(label)) topics.set(label, turn.id)
+  const dialogue = turns.flatMap(turn => {
+    const sentences: string[] = []
+    for (const item of turn.text.split(/\n+|(?<=[.!?…])\s+(?=[А-ЯЁ])/u)) {
+      let text = item.trim().replace(/^(?:(?:ну|итак|значит|так|секунду)[,\s]+)+/iu, "")
+      if (!text || greeting.test(text)) continue
+      if (correction.test(text) && sentences.length) {
+        sentences.pop()
+        text = text.replace(correction, "")
       }
-      if (greeting.test(text) || filler.test(text)) continue
-      if (text.endsWith("?")) {
-        unanswered = { text: shortStatement(text), ids: [turn.id] }
+      if (text) sentences.push(text)
+    }
+    return sentences.length ? [{ ...turn, sentences }] : []
+  })
+  for (const [turnIndex, turn] of dialogue.entries()) {
+    const { sentences } = turn
+    const previous = dialogue[turnIndex - 1]
+    const next = dialogue[turnIndex + 1]
+    const previousQuestion = previous?.sentences[previous.sentences.length - 1]
+    for (const [index, item] of sentences.entries()) {
+      const text = item.trim()
+      const key = text.replace(/[.!?]+$/u, "")
+      if (filler.test(text)) {
+        if (index === 0 && previousQuestion?.endsWith("?") && previous.speakerId !== turn.speakerId &&
+          briefAnswer.test(text) && !sentences[1]?.match(/^(?:нет|но|подождите|точнее)[,.\s]/iu)) {
+          add("Обсуждение", shortStatement(previousQuestion) + " — " + sentence(text), [previous.id, turn.id])
+        }
         continue
       }
-      const reported = report.exec(key)
-      const statement = shortStatement(reported?.[1] ?? key)
-      if (!fallback || statement.length > fallback.text.length) {
-        fallback = { text: statement, ids: [turn.id], tentative: reported !== null }
+      if (text.endsWith("?")) {
+        const reply = next?.sentences[0]
+        const tentative = next?.sentences.some(part => /(?:не помню|не могу|не знаю|не обещаю|не уверен|если)/iu.test(part))
+        if (!reply || reply.endsWith("?") || tentative) add("Что уточнить", shortStatement(text), [turn.id])
+        continue
       }
       if (!qualifiedDecision.test(text) && !reservation.test(sentences[index + 1] ?? "")) {
         const decision = rewrite(key, decisions)
         if (decision && !agreement.test(text)) {
-          add("Решения", decision, [turn.id])
+          add("Решения", shortStatement(decision), [turn.id])
           continue
         }
       }
-      const next = rewrite(key, followUps)
-      if (next) {
-        add("Что уточнить", next, [turn.id])
+      const followUp = rewrite(key, followUps)
+      if (followUp) {
+        add("Что уточнить", shortStatement(followUp), [turn.id])
         continue
       }
-      add("Обсуждение", rewrite(key, discussion), [turn.id])
+      add("Обсуждение", shortStatement(rewrite(key, discussion) || sentence(text)), [turn.id])
     }
     if (previous && previous.speakerId !== undefined && turn.speakerId !== undefined
       && previous.speakerId !== turn.speakerId) {
@@ -133,26 +142,16 @@ export function summarizeHearing(turns: readonly Turn[], conflicts: readonly Poi
         }
       }
     }
-    previous = turn
-  }
-
-  if (!fallback && unanswered) add("Что уточнить", unanswered.text, unanswered.ids)
-  if (!sections["Обсуждение"].length) {
-    const hasOutcome = sections["Решения"].length || sections["Что уточнить"].length
-    if (!hasOutcome && fallback && (shortExchange || !topics.size)) {
-      const lead = fallback.tentative ? "Предположение — " : "Основная мысль — "
-      add("Обсуждение", sentence(lead + fallback.text), fallback.ids)
-    } else if (fallback || !unanswered) {
-      for (const [label, id] of topics) add("Обсуждение", label, [id])
-    }
   }
 
   const groups = Object.entries(sections).filter(([, points]) => points.length)
+    .map(([section, points]) => [section, spread(points, section === "Обсуждение" ? 6 : 4)] as const)
+  const covered = new Set(groups.flatMap(([, points]) => points.flatMap(point => point.ids)))
   return {
     summary: groups.length
       ? groups.map(([section, points]) => [section, ...points.map(point => point.text)].join("\n")).join("\n\n")
       : turns.some(turn => turn.text.trim()) ? "В диалоге прозвучали только короткие ответы или приветствия."
         : "В заседании пока нет реплик.",
-    summaryTurnIds: [...new Set(groups.flatMap(([, points]) => points.flatMap(point => point.ids)))],
+    summaryTurnIds: turns.map(turn => turn.id).filter(id => covered.has(id)),
   }
 }
