@@ -178,6 +178,16 @@ test("bounds and exact numbers are compared without mixing units or subjects", a
   assert.equal(await run("У первого участника не более 3 копий.", "У первого 2 копии, у второго 1."), 1)
 })
 
+test("availability while discussing dates is not treated as conflicting testimony", async () => {
+  const first = { id: 1, speakerId: "А", text: "На вторник в десять все могут." }
+  const second = { id: 2, speakerId: "Б", text: "В среду мы не сможем." }
+  const run = async (left, right, question) => (await analyzeHearing({ tasks: ["disagreements"], turns: [left, right] },
+    async () => ({ disagreements: [{ turnIds: [1, 2], askTurnIds: [2], question }] }))).disagreements
+  assert.deepEqual(await run(first, second, "Кто не сможет в среду?"), [])
+  assert.equal((await run({ ...first, text: "Был на заседании во вторник." },
+    { ...second, text: "На заседании во вторник его не было." }, "Был ли он на заседании во вторник?")).length, 1)
+})
+
 test("the hearing HTTP route uses the requested model and keeps the original evidence IDs", async t => {
   const calls = []
   const inferHearing = hearingInference({ summaryUpstream: "http://127.0.0.1:18080",

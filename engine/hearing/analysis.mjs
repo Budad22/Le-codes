@@ -1,5 +1,6 @@
 import prompts from "./prompts.json" with { type: "json" }
-import { clarifyQuestion, compatibleHouseLabels, compatibleQuantities, recordedAddressCorrections } from "./disagreement-evidence.mjs"
+import { clarifyQuestion, compatibleHouseLabels, compatibleQuantities, recordedAddressCorrections,
+  schedulingAvailability } from "./disagreement-evidence.mjs"
 
 const kinds = new Set(["объяснения", "показания", "ходатайство", "доказательство", "решение суда", "ход заседания"])
 const roles = new Set(["судья", "секретарь", "истец", "ответчик", "третье лицо", "представитель",
@@ -278,7 +279,8 @@ export async function analyzeHearing(body, complete, { reviewDisagreements = fal
         if (unique.has(JSON.stringify([item.kind, item.turnIds]))) return false
         if (task === "summary") return true
         const [left, right] = item.turnIds.map(id => transcript.get(id).text)
-        return !compatibleQuantities(left, right, item.question) && !compatibleHouseLabels(left, right, item.question)
+        return !compatibleQuantities(left, right, item.question) && !compatibleHouseLabels(left, right, item.question) &&
+          !schedulingAvailability(left, right, item.question)
       })
       const verified = task === "disagreements" && reviewDisagreements && candidates.length
         ? await reviewQuestions(turns, candidates, complete) : candidates

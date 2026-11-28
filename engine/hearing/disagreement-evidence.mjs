@@ -83,3 +83,11 @@ export function compatibleQuantities(left, right, question) {
   return Boolean(first && second && (first.bound || second.bound) && first.unit === second.unit &&
     Math.max(first.minimum, second.minimum) <= Math.min(first.maximum, second.maximum))
 }
+
+const futureAvailability = /(?<!\p{L})с?(?:мож(?:ет|ем|ешь|ете)|могут)(?!\p{L})/iu
+const schedulingDate = /(?:сред[ауы]|четверг|пятниц|понедельник|вторник|суббот|воскресен|январ|феврал|март|апрел|ма[яй]|июн|июл|август|сентябр|октябр|ноябр|декабр|завтра)/iu
+
+export function schedulingAvailability(left, right, question) {
+  return /^кто\s+(?:не\s+)?с?(?:может|могут)(?!\p{L})/iu.test(question) &&
+    schedulingDate.test(left + " " + right) && futureAvailability.test(left) && futureAvailability.test(right)
+}
