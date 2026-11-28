@@ -21,8 +21,8 @@ const existing = await readFile(values.output, "utf8").catch(error => {
 })
 const rows = existing.trim().split("\n").filter(Boolean).map(line => JSON.parse(line))
 const finished = new Set(rows.map(row => `${row.id}/${row.task}`))
-for (const task of tasks) {
-  for (const entry of cases) {
+for (const entry of cases) {
+  for (const task of tasks) {
     if (values.reportOnly || finished.has(`${entry.id}/${task}`) || !Array.isArray(entry.expected[task])) continue
     const start = performance.now()
     let row

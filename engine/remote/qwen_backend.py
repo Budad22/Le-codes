@@ -34,13 +34,18 @@ def main():
         raise RuntimeError("CUDA required")
 
     tokenizer = AutoTokenizer.from_pretrained(args.base, local_files_only=True)
-    model = (AutoModelForCausalLM.from_pretrained(args.base, local_files_only=True, dtype=torch.float32,
-                                                 device_map={"": "cpu"}) if args.device == "cpu" else
-             load_qwen(args.base, host_embedding=args.host_embedding))
+    if args.device == "cpu":
+        model = AutoModelForCausalLM.from_pretrained(args.base, local_files_only=True, dtype=torch.float32)
+        adapter_options = {"torch_device": "cpu"}
+    else:
+        model = load_qwen(args.base, host_embedding=args.host_embedding)
+        adapter_options = {}
     if args.adapter:
-        model = PeftModel.from_pretrained(model, args.adapter[0], adapter_name="0")
+        model = PeftModel.from_pretrained(model, args.adapter[0], adapter_name="0", **adapter_options)
         for i, adapter in enumerate(args.adapter[1:], 1):
-            model.load_adapter(adapter, adapter_name=str(i))
+            model.load_adapter(adapter, adapter_name=str(i), **adapter_options)
+    if args.device == "cpu" and any(parameter.device.type != "cpu" for parameter in model.parameters()):
+        raise RuntimeError("CPU inference requires all model parameters on the CPU")
     model.eval()
 
     def completion(payload):

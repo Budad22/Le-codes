@@ -2,6 +2,7 @@
 import argparse
 import json
 from pathlib import Path
+from shutil import copyfile
 import sys
 
 import torch
@@ -80,13 +81,15 @@ def main():
         sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "engine/remote"))
         from qwen_model import load_qwen
         model = load_qwen(base, host_embedding=True)
+    elif cpu:
+        model = AutoModelForCausalLM.from_pretrained(base, dtype=torch.float32)
     else:
-        model = AutoModelForCausalLM.from_pretrained(base, device_map={"": "cpu" if cpu else 0},
-                                                    dtype=torch.float32 if cpu else torch.float16)
+        model = AutoModelForCausalLM.from_pretrained(base, device_map={"": 0}, dtype=torch.float16)
     model.config.use_cache = False
     model.requires_grad_(False)
     if options.initial_adapter:
-        model = PeftModel.from_pretrained(model, str(options.initial_adapter), is_trainable=True)
+        adapter_options = {"torch_device": "cpu"} if cpu else {}
+        model = PeftModel.from_pretrained(model, str(options.initial_adapter), is_trainable=True, **adapter_options)
     else:
         layers = {}
         if options.last_layers is not None:
@@ -111,7 +114,14 @@ def main():
     if options.answer_only_logits:
         trainer.model_accepts_loss_kwargs = False
     trainer.train()
-    model.save_pretrained("selector-adapter")
+    output = Path("selector-adapter")
+    checkpoint = trainer.state.best_model_checkpoint
+    if checkpoint is None:
+        model.save_pretrained(output)
+    else:
+        output.mkdir(exist_ok=True)
+        for name in ("adapter_config.json", "adapter_model.safetensors"):
+            copyfile(Path(checkpoint) / name, output / name)
 
 
 if __name__=="__main__":
