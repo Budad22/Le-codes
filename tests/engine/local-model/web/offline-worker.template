@@ -1,0 +1,58 @@
+const manifest = /*ASSET_LIST*/
+const cacheName = /*CACHE_ID*/
+const prefix = "lecodes-meeting-" + self.registration.scope + ":"
+const cacheKey = prefix + cacheName
+const root = new URL(self.registration.scope)
+const urls = new Set(manifest.map(path => new URL(path, root).href))
+const speechReady = ["model.onnx", "sherpa-onnx-wasm-main-speaker-diarization.data"].every(
+  filename => manifest.includes("speech-assets/" + filename))
+const shell = new URL("index.html", root).href
+
+self.addEventListener("install", event => event.waitUntil(self.skipWaiting()))
+self.addEventListener("activate", event => event.waitUntil(self.clients.claim()))
+
+let saving
+async function save(port) {
+  const cache = await caches.open(cacheKey)
+  for (const [index, path] of manifest.entries()) {
+    const url = new URL(path, root).href
+    if (!await cache.match(url)) {
+      const response = await fetch(url, { cache: "reload" })
+      if (!response.ok) throw Error("Не удалось сохранить " + path)
+      await cache.put(url, response)
+    }
+    port.postMessage({ progress: Math.round(100 * (index + 1) / manifest.length) })
+  }
+  await cache.put(new URL(".offline-ready", root), new Response("ready"))
+  // An interrupted update leaves the prior complete version available.
+  for (const key of await caches.keys()) {
+    if (key.startsWith(prefix) && key !== cacheKey) await caches.delete(key)
+  }
+}
+
+self.addEventListener("message", event => {
+  if (event.data?.type !== "save" || !event.ports[0]) return
+  const port = event.ports[0]
+  saving ??= save(port).finally(() => { saving = undefined })
+  event.waitUntil(saving.then(() => port.postMessage({ ready: true, speechReady }),
+    error => port.postMessage({ error: error.message })))
+})
+self.addEventListener("fetch", event => {
+  const req = event.request
+  if (req.method !== "GET") return
+  const url = new URL(req.url)
+  if (url.origin !== root.origin) return
+  const navigation = req.mode === "navigate" && (url.pathname === root.pathname || url.href === shell)
+  if (!navigation && !urls.has(url.href) && !url.href.startsWith(new URL("assets/", root).href)) return
+  event.respondWith((async () => {
+    const request = navigation ? shell : req.url
+    const keys = (await caches.keys()).filter(k => k.startsWith(prefix))
+    for (const k of [cacheKey, ...keys.filter(k => k !== cacheKey).reverse()]) {
+      const cache = await caches.open(k)
+      if (!await cache.match(new URL(".offline-ready", root))) continue
+      const hit = await cache.match(request)
+      if (hit) return hit
+    }
+    return fetch(req)
+  })())
+})

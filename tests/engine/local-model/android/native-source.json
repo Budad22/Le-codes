@@ -1,0 +1,7 @@
+{
+  "url": "https://github.com/ggml-org/llama.cpp/releases/download/b12816/llama-b12816-bin-android-arm64.tar.gz",
+  "digest": "sha256:236e073705275e6bbe2eaa0cfd85e9fba04826a64c1f384f20bb7a803ec2d516",
+  "license": "MIT",
+  "source": "https://github.com/ggml-org/llama.cpp/tree/b12816",
+  "packaging": "llvm-strip --strip-unneeded; arm64 baseline and armv8.2 CPU backends"
+}

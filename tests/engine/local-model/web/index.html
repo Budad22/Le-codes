@@ -3,19 +3,36 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self'; connect-src 'self' https://huggingface.co https://*.hf.co https://*.huggingface.co https://*.xethub.hf.co">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; media-src 'self' blob:; style-src 'self'; connect-src 'self' https://huggingface.co https://*.hf.co https://*.huggingface.co https://*.xethub.hf.co">
   <title>Проверка локальной модели</title>
 </head>
 <body>
   <main>
-    <p>Qwen2.5‑0.5B Instruct · WASM · первая загрузка около 429 МБ</p>
+    <label>Режим <select id="mode"><option value="probe">Проверка устройства</option><option value="meeting">Анализ разговора</option></select></label>
+    <label id="weights-label" hidden>Файлы модели GGUF <input type="file" id="weights" accept=".gguf" multiple></label>
+    <p id="probe-description">Qwen2.5‑0.5B Instruct · WASM · первая загрузка около 429 МБ</p>
     <button id="prepare" type="button">Подготовить модель</button>
     <p id="progress" role="status" aria-live="polite"></p>
+    <div id="offline" hidden><button id="save-offline" type="button">Сохранить для работы без сети</button>
+      <span role="status" id="offline-status"></span></div>
+    <fieldset id="recording" hidden>
+      <legend>Два участника</legend>
+      <button type="button" id="prepare-speech">Подготовить распознавание</button>
+      <button type="button" id="record" disabled>Записать разговор</button>
+      <label>Аудиофайл <input type="file" id="audio-file" accept="audio/*" disabled></label>
+      <button type="button" id="stop-speech" hidden>Остановить</button>
+      <p id="speech-status" role="status"></p>
+      <audio id="playback" controls hidden></audio>
+      <output id="speaker-times"></output>
+    </fieldset>
     <form>
       <label for="dialog">Тестовый диалог</label>
       <textarea id="dialog" rows="4" maxlength="500" required spellcheck="false" autocomplete="off" autocorrect="off" placeholder="Вставьте короткий вымышленный диалог"></textarea>
       <button id="analyze" disabled>Извлечь день недели</button>
+      <button id="save-meeting" type="button" hidden disabled>Скачать итог разговора</button>
+      <button id="summary" type="submit" hidden disabled>Саммари разговора</button>
     </form>
+    <button id="cancel" type="button" hidden>Остановить анализ</button>
     <p id="timing"></p>
     <output id="result" aria-live="polite"></output>
   </main>

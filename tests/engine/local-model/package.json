@@ -6,7 +6,9 @@
     "preview": "vite preview web --outDir ../dist"
   },
   "dependencies": {
-    "@wllama/wllama": "2.4.0"
+    "@wllama/wllama": "2.4.0",
+    "@wllama/wllama-compat": "4.0.0",
+    "wllama-gpu": "npm:@wllama/wllama@4.0.0"
   },
   "devDependencies": {
     "vite": "7.3.8"
