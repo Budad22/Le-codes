@@ -11,6 +11,7 @@ import time
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from uuid import uuid4
+import wave
 
 import av
 import numpy as np
@@ -38,6 +39,15 @@ def audio_m4a(samples):
             output.mux(packet)
         for packet in stream.encode():
             output.mux(packet)
+    return buffer.getvalue()
+
+
+def audio_wav(samples):
+    buffer = io.BytesIO()
+    pcm = (samples.clip(-1, 1) * 32767).astype("<i2")
+    with wave.open(buffer, "wb") as output:
+        output.setparams((1, 2, SAMPLE_RATE, 0, "NONE", "not compressed"))
+        output.writeframes(pcm.tobytes())
     return buffer.getvalue()
 
 
@@ -98,6 +108,9 @@ def main():
     paused = np.concatenate((silence, samples[:cut], silence, samples[cut:], silence))
     assert_dialogue(transcript(url, token, audio_m4a(paused), "pauses.m4a")["turns"], 24_000)
     print("PASS AAC/M4A: three 24-second silences and exact words", flush=True)
+
+    assert_dialogue(transcript(url, token, audio_wav(paused), "pauses.wav")["turns"], 24_000)
+    print("PASS PCM/WAV: three 24-second silences, exact words, and exactly two turns", flush=True)
 
     mid_turn = round(4.4 * SAMPLE_RATE)
     seconds = np.arange(len(silence)) / SAMPLE_RATE

@@ -1,6 +1,7 @@
 """Audio decoding, verbatim ASR and word-to-speaker alignment."""
 from dataclasses import dataclass
 from functools import cached_property
+from itertools import pairwise
 from pathlib import Path
 from typing import BinaryIO
 import os
@@ -182,6 +183,25 @@ def dialogue(words: list[Word], voices: list[Voice]) -> list[dict]:
     return turns
 
 
+def interrupted_speech_blocks(turns: list[dict]) -> int:
+    blocks = set()
+    block = 0
+    for previous, current in pairwise(turns):
+        gap = current["startMs"] - previous["endMs"]
+        if gap > 3000:
+            block += 1
+        elif (gap <= 120 and previous.get("speakerId") and current.get("speakerId")
+              and previous["speakerId"] != current["speakerId"]
+              and not previous["text"].endswith((",", ";", ":", ".", "!", "?", "…"))):
+            blocks.add(block)
+    return len(blocks)
+
+
+def speaker_pattern(turns: list[dict]):
+    labels = {}
+    return [(labels.setdefault(turn.get("speakerId"), len(labels)), turn["text"]) for turn in turns]
+
+
 def quiet_ranges(samples: np.ndarray, minimum: int) -> list[tuple[int, int]]:
     frame = SAMPLE_RATE // 100
     blocks = samples[:len(samples) // frame * frame].reshape(-1, frame)
@@ -192,11 +212,11 @@ def quiet_ranges(samples: np.ndarray, minimum: int) -> list[tuple[int, int]]:
             if (end - start) * frame >= minimum]
 
 
-def compact_for_diarization(samples: np.ndarray, words: list[Word]):
+def compact_for_diarization(samples: np.ndarray, words: list[Word], silence_edge=0.04):
     """Shorten long silences without changing the original timestamps."""
     edge = round(0.45 * SAMPLE_RATE)
     long_gap = 3 * SAMPLE_RATE
-    exact_edge = round(0.04 * SAMPLE_RATE)
+    exact_edge = round(silence_edge * SAMPLE_RATE)
 
     stretches = [(round(words[0].start * SAMPLE_RATE), round(words[0].end * SAMPLE_RATE))]
     for word in words[1:]:
@@ -409,4 +429,19 @@ class Transcriber:
         established = {voice.speaker for voice in voices if voice.end - voice.start >= 0.85}
         if len(established) < 2:
             voices = separated_speech(samples, self.embeddings) or voices
-        return dialogue(words, voices)
+        turns = dialogue(words, voices)
+        if len(mapping) <= 1 or interrupted_speech_blocks(turns) < 2:
+            return turns
+
+        # Forced clustering can split continuous phrases when compacted clips are
+        # too close. Trust a different boundary only if both wider margins agree.
+        alternatives = []
+        for edge in (0.12, 0.22):
+            audio, spans = compact_for_diarization(samples, words, silence_edge=edge)
+            different = self.diarizer.process(audio).sort_by_start_time()
+            alternative = dialogue(words, original_voices(different, spans))
+            speakers = {turn.get("speakerId") for turn in alternative}
+            if len(speakers) != 2 or None in speakers or interrupted_speech_blocks(alternative):
+                return turns
+            alternatives.append(alternative)
+        return alternatives[0] if speaker_pattern(alternatives[0]) == speaker_pattern(alternatives[1]) else turns
