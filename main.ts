@@ -35,6 +35,7 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
   let closed = false
   let stored = !!initial
   const audioName = signal(initial?.audioName)
+  const exampleAudioId = signal(initial?.exampleAudioId)
   const saveFailed = signal(false)
   let audioScreen: UIScreen | undefined
 
@@ -45,6 +46,7 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
     const entry: Entry = {
       id, date: dateLabel, title: title.value || "Заседание от " + dateLabel,
       ...draft, speakers: names.value, folders: folders.value, audioName: audioName.value,
+      exampleAudioId: exampleAudioId.value,
     }
     saveMeeting(entry)
     stored = true
@@ -89,6 +91,19 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
     persist()
   }
   const audio = audioInput(id, () => persist(true), () => audioName.value, removeLegacyAudio,
+    {
+      read: () => {
+        const example = examples.find(item => item.id === exampleAudioId.value)
+        return example ? { key: "example-" + example.id, name: example.title + ".mp3", asset: example.audio } : undefined
+      },
+      detach: () => {
+        const previous = exampleAudioId.value
+        exampleAudioId.value = undefined
+        if (persist()) return true
+        exampleAudioId.value = previous
+        return false
+      },
+    },
     turns => {
       const next = [...messages.value, ...dialogueFromAudio(turns).map(item => ({ ...item, id: nextId() }))]
       if (!saveTranscript(next)) throw new Error("save_failed")
@@ -271,13 +286,22 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
   function loadExample(index: number) {
     if (messages.value.length || input.value.trim()) return
     const example = examples[index]
+    const previousTitle = title.value
+    const previousNames = names.value
+    const previousRecording = exampleAudioId.value
     title.value = example.title
     names.value = example.speakers
+    exampleAudioId.value = example.id
     const next = example.lines.map(([slot, text], i) => ({
       id: "example-" + index + "-" + i, speaker: slot, text,
     }))
     if (saveReview(next, revision + 1)) Router.pop()
-    else toast("Не удалось сохранить пример.")
+    else {
+      title.value = previousTitle
+      names.value = previousNames
+      exampleAudioId.value = previousRecording
+      toast("Не удалось сохранить пример.")
+    }
   }
 
   function showExamples() {

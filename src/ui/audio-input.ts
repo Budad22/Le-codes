@@ -9,6 +9,7 @@ import { dialogueFromAudio } from "../meeting/dialogue"
 import type { Message } from "../meeting/dialogue"
 import { openTranscriptionSettings } from "./transcription-settings"
 import { audioFiles } from "./audio-files"
+import type { ExampleAttachment } from "./audio-files"
 import { smallButton } from "./dialogue"
 
 const devSpeechApproved = signal(false)
@@ -45,6 +46,7 @@ export function audioInput(
   ensureMeeting: () => boolean,
   legacyName: () => string | undefined,
   removeLegacy: () => void,
+  example: ExampleAttachment,
   onDictated: (turns: readonly Turn[]) => void,
   openDraft: () => void,
   localTranscribe?: TranscribeAudioFile,
@@ -55,7 +57,7 @@ export function audioInput(
   const state = signal<"idle" | "starting" | "recording" | "busy" | "dictating" | "finishing">("idle")
   const status = signal("")
   const tab = signal<"transcript" | "files">("transcript")
-  const attachments = audioFiles(meetingId, ensureMeeting, legacyName, removeLegacy)
+  const attachments = audioFiles(meetingId, ensureMeeting, legacyName, removeLegacy, example)
   const existing = readTranscriptInput(meetingId)
   const audio = signal<File | null>(existing?.file ?? null)
   const transcribed = signal(false)

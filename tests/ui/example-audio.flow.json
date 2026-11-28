@@ -1,0 +1,24 @@
+{
+  "name": "Keep the example recording attached until it is detached",
+  "clients": { "reader": {} },
+  "steps": [
+    { "client": "reader", "tap": "new-meeting" },
+    { "client": "reader", "tap": "open-examples" },
+    { "client": "reader", "tap": "example-2" },
+    { "client": "reader", "tap": "open-audio-input" },
+    { "client": "reader", "tap": "audio-files-tab", "expect": { "text": "Срок получения извещения.mp3" } },
+    { "client": "reader", "tap": "play-attached-0", "expect": { "text": "Остановить" } },
+    { "client": "reader", "tap": "play-attached-0", "expect": { "text": "Слушать" } },
+    { "restart": "reader" },
+    { "client": "reader", "tap": "unfiled-folder" },
+    { "client": "reader", "tap": "folder-entry" },
+    { "client": "reader", "tap": "saved-audio" },
+    { "client": "reader", "tap": "audio-files-tab", "expect": { "text": "Срок получения извещения.mp3" } },
+    { "client": "reader", "tap": "detach-audio-0", "expect": { "text": "Прикрепить файлы", "notText": "Срок получения извещения.mp3" } },
+    { "restart": "reader" },
+    { "client": "reader", "tap": "unfiled-folder" },
+    { "client": "reader", "tap": "folder-entry", "expect": { "text": "12 июля." } },
+    { "client": "reader", "tap": "saved-audio" },
+    { "client": "reader", "tap": "audio-files-tab", "expect": { "text": "Прикрепить файлы", "notText": "Срок получения извещения.mp3" } }
+  ]
+}

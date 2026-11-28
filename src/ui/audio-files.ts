@@ -3,9 +3,21 @@ import type { AttachedAudio } from "../meeting/audio-attachments"
 import { smallButton } from "./dialogue"
 import { action, caption, ink, sectionTitle } from "./notebook"
 
+type ExampleAudio = { name: string; key: string; asset: string }
+type AudioItem = AttachedAudio | ExampleAudio
+
+export type ExampleAttachment = {
+  read: () => ExampleAudio | undefined
+  detach: () => boolean
+}
+
 export function audioFiles(meetingId: string, ensureMeeting: () => boolean,
-  legacyName: () => string | undefined, removeLegacy: () => void) {
+  legacyName: () => string | undefined, removeLegacy: () => void, example: ExampleAttachment) {
   const attachments = signal<AttachedAudio[]>([])
+  const items = computed<AudioItem[]>(() => {
+    const recording = example.read()
+    return recording ? [recording, ...attachments.value] : attachments.value
+  })
   const busy = signal(false)
   const error = signal("")
   const playing = signal("")
@@ -43,12 +55,13 @@ export function audioFiles(meetingId: string, ensureMeeting: () => boolean,
     playing.value = ""
   }
 
-  function play(attachment: AttachedAudio) {
+  function play(attachment: AudioItem) {
     const same = playing.value === attachment.key
     stop()
     if (same) return
     try {
-      const current = new AudioPlayer(audioFileSource(meetingId, attachment))
+      const source = "asset" in attachment ? attachment.asset : audioFileSource(meetingId, attachment)
+      const current = new AudioPlayer(source)
       current.addEventListener("completed", () => { if (player === current) stop() })
       player = current
       current.play()
@@ -59,22 +72,26 @@ export function audioFiles(meetingId: string, ensureMeeting: () => boolean,
     }
   }
 
-  async function detach(attachment: AttachedAudio) {
+  async function detach(attachment: AudioItem) {
     if (busy.value) return
     busy.value = true
     error.value = ""
     if (playing.value === attachment.key) stop()
     try {
-      await detachAudioFile(meetingId, attachment)
-      attachments.value = attachments.value.filter(item => item.key !== attachment.key)
+      if ("asset" in attachment) {
+        if (!example.detach()) error.value = "Не удалось открепить файл."
+      } else {
+        await detachAudioFile(meetingId, attachment)
+        attachments.value = attachments.value.filter(item => item.key !== attachment.key)
+      }
     } catch { error.value = "Не удалось открепить файл." }
     finally { busy.value = false }
   }
 
   const createView = () => UIColumn(
     action("Прикрепить файлы", () => { void pick() }).named("attach-audio-files"),
-    caption(files.supported ? "Файлы хранятся на устройстве." : "Файлы доступны до закрытия приложения."),
-    UIColumn(() => attachments.value.map((item, index) => UIColumn(
+    caption(files.supported ? "Файлы хранятся на устройстве." : "Файлы с устройства доступны до закрытия приложения."),
+    UIColumn(() => items.value.map((item, index) => UIColumn(
       sectionTitle(item.name),
       UIRow(
         smallButton(() => playing.value === item.key ? "Остановить" : "Слушать", () => play(item))

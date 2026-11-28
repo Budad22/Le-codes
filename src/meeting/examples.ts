@@ -2,6 +2,7 @@ import type { Analysis, Turn } from "../contracts/meeting-engine"
 import type { Speaker } from "./dialogue"
 
 type Example = {
+  id: string
   title: string
   audio: string
   speakers: [string, string]
@@ -12,6 +13,7 @@ type Example = {
 
 export const examples: readonly Example[] = [
   {
+    id: "accounting-exchange",
     title: "Уточнение по аккаунтам",
     audio: asset("../../assets/examples/accounting-exchange.mp3"),
     speakers: ["Участник 1", "Участник 2"],
@@ -34,6 +36,7 @@ export const examples: readonly Example[] = [
     ],
   },
   {
+    id: "hearing-attendance",
     title: "Рассмотрение дела при неполной явке",
     audio: asset("../../assets/examples/hearing-attendance.mp3"),
     speakers: ["Суд", "Участник"],
@@ -50,6 +53,7 @@ export const examples: readonly Example[] = [
     ],
   },
   {
+    id: "hearing-notice",
     title: "Срок получения извещения",
     audio: asset("../../assets/examples/hearing-notice.mp3"),
     speakers: ["Суд", "Участник"],

@@ -12,6 +12,7 @@ export type Entry = {
   revision?: number
   speakers?: [string, string]
   audioName?: string
+  exampleAudioId?: string
   audioDevice?: boolean
   audioJob?: string
 }
@@ -60,6 +61,7 @@ function readEntry(value: unknown): Entry {
     || !text(value.summary) || !(value.folder === undefined || text(value.folder))
     || (value.folders !== undefined && (!Array.isArray(value.folders) || !value.folders.every(text)))
     || (value.audioName !== undefined && !text(value.audioName))
+    || (value.exampleAudioId !== undefined && !text(value.exampleAudioId))
     || (value.audioDevice !== undefined && typeof value.audioDevice !== "boolean")
     || (value.audioJob !== undefined && !text(value.audioJob))
     || !(value.speakers === undefined || pair(value.speakers, text))
@@ -67,11 +69,12 @@ function readEntry(value: unknown): Entry {
       && Number.isSafeInteger(value.revision) && value.revision > 0))) {
     throw new Error("Invalid meeting")
   }
-  const { id, date, title, summary, folder, speakers, revision, audioName, audioDevice, audioJob } = value
+  const { id, date, title, summary, folder, speakers, revision, audioName, exampleAudioId, audioDevice, audioJob } = value
   const summaryVersion = typeof value.summaryVersion === "number" ? value.summaryVersion : undefined
   const folders = [...new Set((value.folders as string[] | undefined) ?? (folder ? [folder] : []))].filter(Boolean)
   const displayTitle = title === "Встреча от " + date ? "Заседание от " + date : title
-  const base = { id, date, title: displayTitle, summary, summaryVersion, folders, speakers, revision, audioName, audioDevice, audioJob }
+  const base = { id, date, title: displayTitle, summary, summaryVersion, folders, speakers, revision,
+    audioName, exampleAudioId, audioDevice, audioJob }
   if (value.messages === undefined && value.questions === undefined) {
     if (!pair(value.quotes, text) || !text(value.question) || !(value.note === undefined || text(value.note))
       || !(value.agreement === undefined || agreement(value.agreement))) throw new Error("Invalid old meeting")
