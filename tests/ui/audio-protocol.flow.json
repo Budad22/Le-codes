@@ -1,0 +1,130 @@
+{
+  "name": "Automatically build and save a protocol after audio import",
+  "fixtures": {
+    "https://asr.example.test/v1/transcriptions/cccccccccccccccccccccccccccccccc": {
+      "status": 200,
+      "json": {
+        "state": "done",
+        "turns": [
+          {
+            "id": "recorded-0",
+            "speakerId": "speaker-0",
+            "text": "Подрядчик подписал акт в 18:40.",
+            "startMs": 0,
+            "endMs": 3200
+          },
+          {
+            "id": "recorded-1",
+            "speakerId": "speaker-1",
+            "text": "Подрядчик подписал акт в 18:50.",
+            "startMs": 5000,
+            "endMs": 8200
+          },
+          {
+            "id": "recorded-2",
+            "speakerId": "speaker-0",
+            "text": "Нужно сверить время по оригиналу акта.",
+            "startMs": 10000,
+            "endMs": 13200
+          }
+        ]
+      }
+    },
+    "https://asr.example.test/v1/transcriptions": {
+      "status": 202,
+      "json": {
+        "id": "cccccccccccccccccccccccccccccccc"
+      }
+    },
+    "https://asr.example.test/v1/health": {
+      "status": 200,
+      "json": {
+        "ready": true
+      }
+    }
+  },
+  "steps": [
+    {
+      "tap": "new-meeting"
+    },
+    {
+      "tap": "open-audio-input"
+    },
+    {
+      "tap": "asr-settings"
+    },
+    {
+      "type": "asr-origin",
+      "text": "https://asr.example.test"
+    },
+    {
+      "type": "asr-token",
+      "text": "tttttttttttttttttttttttttttttttt"
+    },
+    {
+      "tap": "connect-asr",
+      "expect": {
+        "text": "Запись отправляется на выбранный сервер."
+      }
+    },
+    {
+      "tap": "import-audio",
+      "pick": "../../assets/examples/document-review.mp3",
+      "expect": {
+        "text": "Краткий протокол"
+      },
+      "timeout": 10000
+    },
+    {
+      "expect": {
+        "text": "Подрядчик подписал акт в 18:40."
+      }
+    },
+    {
+      "expect": {
+        "text": "Какое время подтверждает источник?"
+      }
+    },
+    {
+      "tap": "protocol-question-source",
+      "expect": {
+        "text": "Исходные реплики"
+      }
+    },
+    {
+      "expect": {
+        "text": "Подрядчик подписал акт в 18:40."
+      }
+    },
+    {
+      "tap": "source-turn-2",
+      "expect": {
+        "text": "Подрядчик подписал акт в 18:50."
+      }
+    },
+    {
+      "tap": "screen-back",
+      "expect": {
+        "text": "Краткий протокол"
+      }
+    },
+    {
+      "tap": "screen-back"
+    },
+    {
+      "tap": "screen-back"
+    },
+    {
+      "tap": "unfiled-folder"
+    },
+    {
+      "tap": "folder-entry"
+    },
+    {
+      "tap": "saved-protocol",
+      "expect": {
+        "text": "Какое время подтверждает источник?"
+      }
+    }
+  ]
+}

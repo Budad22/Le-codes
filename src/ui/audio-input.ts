@@ -6,6 +6,7 @@ import type { TranscriptionConnection } from "../meeting/transcription"
 import { openTranscriptionSettings } from "./transcription-settings"
 
 const devSpeechApproved = signal(false)
+const preferServer = signal(false)
 const connection = signal<TranscriptionConnection | null>(null)
 void readTranscriptionConnection().then(value => { connection.value = value })
 
@@ -31,8 +32,9 @@ function message(cause: unknown) {
 }
 
 export function audioInput(
-  fill: (turns: readonly Turn[]) => void,
+  fill: (turns: readonly Turn[], recorded: boolean) => void,
   localTranscribe?: TranscribeAudioFile,
+  onTranscriptReady?: () => void,
 ) {
   const mobile = device.platform === "android" || device.platform === "ios"
   const canRecord = AudioRecorder.supported
@@ -48,7 +50,8 @@ export function audioInput(
   let version = 0
   const engine = localSpeech(text => { status.value = text })
   const devSpeech = () => localSpeechAvailable && devSpeechApproved.value
-  const canTranscribe = () => Boolean(localTranscribe || devSpeech() || connection.value)
+  const useServer = () => Boolean(connection.value && (!devSpeech() || preferServer.value))
+  const canTranscribe = () => Boolean(localTranscribe || devSpeech() || useServer())
 
   function stopPlayback() {
     player?.stop()
@@ -78,7 +81,8 @@ export function audioInput(
 
   async function applyTranscript(file: File, operation: number) {
     const server = connection.value
-    const transcribe = localTranscribe ?? (devSpeech() ? engine.transcribe : server ? serverTranscriber(server) : undefined)
+    const transcribe = localTranscribe ?? (server && useServer() ? serverTranscriber(server)
+      : devSpeech() ? engine.transcribe : undefined)
     if (!transcribe) return
     status.value = "Распознаём запись…"
     try {
@@ -93,7 +97,7 @@ export function audioInput(
         status.value = "Речь в этой записи не распознана."
         return
       }
-      fill(turns)
+      fill(turns, true)
       transcribed.value = true
       const speakers = new Set(turns.map(turn => turn.speakerId))
       if (turns.some(turn => !turn.speakerId)) {
@@ -103,6 +107,7 @@ export function audioInput(
       } else {
         status.value = "Расшифровка добавлена. Проверьте участников."
       }
+      if (onTranscriptReady) setTimeout(() => { if (operation === version) onTranscriptReady() }, 0)
     } catch (cause) {
       if (operation === version) {
         const code = cause instanceof Error ? cause.message : ""
@@ -127,7 +132,8 @@ export function audioInput(
         void finish()
       })
       await current.start({
-        raw: true, bitrate: devSpeech() ? 48 : 96, maxDuration: (devSpeech() ? 24 : 60) * 60 * 1000,
+        raw: true, bitrate: devSpeech() && !useServer() ? 48 : 96,
+        maxDuration: (devSpeech() && !useServer() ? 24 : 60) * 60 * 1000,
       })
       if (operation !== version) {
         current.cancel()
@@ -249,7 +255,7 @@ export function audioInput(
       partial = ""
       const turn = { id: "spoken-" + recognized.length, text }
       recognized.push(turn)
-      fill([turn])
+      fill([turn], false)
       status.value = "Слушаем…"
     })
     current.addEventListener("error", code => {
@@ -263,7 +269,7 @@ export function audioInput(
         ? { id: "spoken-" + recognized.length, text: partial } : undefined
       if (last) recognized.push(last)
       if (recognized.length) {
-        if (last) fill([last])
+        if (last) fill([last], false)
         status.value = ""
       } else if (status.value === "Слушаем…" || status.value === "Завершаем…") {
         status.value = message("noSpeech")
@@ -297,20 +303,23 @@ export function audioInput(
     engine.mount(),
     UIColumn(() => {
       if (localTranscribe || state.value !== "idle") return []
-      if (localSpeechAvailable) {
-        return devSpeechApproved.value ? [] : [
-          caption("В режиме теста звук проходит через этот компьютер по локальной сети. Распознавание выполняется на телефоне."),
-          demoRow("Включить расшифровку", () => {
-            devSpeechApproved.value = true
-            if (audio.value && !transcribed.value) void analyzeAudio()
-          }).named("enable-local-speech"),
-        ]
-      }
       return [
-        demoRow(connection.value ? "Сервер расшифровки" : "Подключить расшифровку", () =>
-          openTranscriptionSettings(connection.value, value => { connection.value = value }),
-        ).named("asr-settings"),
-        connection.value ? caption("Аудио отправляется на подключённый сервер.") : null,
+        localSpeechAvailable && !devSpeech() ? caption(
+          "В режиме Dev запись временно проходит через компьютер. Распознавание выполняется на этом устройстве.",
+        ) : null,
+        localSpeechAvailable && (!devSpeech() || useServer()) ? demoRow("Распознавать на устройстве", () => {
+          devSpeechApproved.value = true
+          preferServer.value = false
+          if (audio.value && !transcribed.value) void analyzeAudio()
+        }).named("enable-local-speech") : null,
+        connection.value && !useServer() ? demoRow("Распознавать на сервере", () => {
+          preferServer.value = true
+        }).named("use-asr-server") : null,
+        useServer() ? caption("Запись отправляется на выбранный сервер.") : devSpeech() ? caption("Распознавание на устройстве.") : null,
+        demoRow("Сервер расшифровки", () => openTranscriptionSettings(connection.value, value => {
+          connection.value = value
+          preferServer.value = !!value
+        })).named("asr-settings"),
       ]
     }),
     UIColumn(() => {

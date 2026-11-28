@@ -11,7 +11,7 @@ export type Analysis = {
   summary: string
   summaryTurnIds: readonly string[]
   questions: readonly {
-    turnIds: readonly [string, string]
+    turnIds: readonly [string] | readonly [string, string]
     topic: string
     question: string
   }[]

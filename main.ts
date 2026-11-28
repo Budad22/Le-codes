@@ -1,4 +1,6 @@
 import { analyzeExample, examples } from "./src/meeting/examples"
+import { analyzeHearingLocally } from "./src/meeting/hearing-review"
+import { protocolScreen } from "./src/ui/protocol"
 import { dialogueFromAudio } from "./src/meeting/dialogue"
 import type { Message, Question, Speaker } from "./src/meeting/dialogue"
 import type { Analysis, MeetingProcessing } from "./src/contracts/meeting-engine"
@@ -27,14 +29,13 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
   let summary = initial?.summary ?? ""
   let revision = initial?.revision ?? 1
   let closed = false
-  let pending = false
   const saveFailed = signal(false)
 
-  function store(draft = { messages: messages.value, summary, revision }) {
+  function store(draft = { messages: messages.value, questions: questions.value, summary, revision }) {
     if (!draft.messages.length) return
     const entry: Entry = {
       id, date: dateLabel, title: title.value || "Заседание от " + dateLabel,
-      ...draft, questions: questions.value, speakers: names.value, folders: folders.value,
+      ...draft, speakers: names.value, folders: folders.value,
     }
     saveMeeting(entry)
     saveFailed.value = false
@@ -59,15 +60,23 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
     persist()
   }
 
-  const audio = audioInput(turns => {
+  const readProtocol = () => ({ messages: messages.value, questions: questions.value, speakers: names.value, summary })
+  const audio = audioInput((turns, recorded) => {
     const next = [...messages.value, ...dialogueFromAudio(turns).map(item => ({ ...item, id: nextId() }))]
-    try { store({ messages: next, summary: "", revision: revision + 1 }) }
-    catch { throw new Error("save_failed") }
+    if (recorded ? !saveReview(next, revision + 1) : !saveTranscript(next)) throw new Error("save_failed")
+  }, processing ? (file, active) => processing.transcribeFile(file, active) : undefined, () => {
+    if (!closed) Router.replace(protocolScreen(readProtocol, answer))
+  })
+
+  function saveTranscript(next: Message[]) {
+    try { store({ messages: next, questions: questions.value, summary: "", revision: revision + 1 }) }
+    catch { saveFailed.value = true; return false }
     messages.value = next
     revision++
     summary = ""
     feedback.value = ""
-  }, processing ? (file, active) => processing.transcribeFile(file, active) : undefined)
+    return true
+  }
 
   const input = UIInput().style({
     height: 44, px: 12, flexBasis: 0, flexGrow: 1, enterKey: "send",
@@ -142,79 +151,50 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
     ], () => Router.pop()))
   }
 
-  function apply(analysis: Analysis) {
-    const ids = new Set(messages.value.map(item => item.id))
+  function apply(analysis: Analysis, next: Message[]) {
+    const ids = new Set(next.map(item => item.id))
     const previous = questions.value
     const kept = previous.filter(question => !question.suggested)
     const seen = new Set<string>()
     const generated = analysis.questions.flatMap(question => {
-      if (!Array.isArray(question?.turnIds) || question.turnIds.length !== 2
-        || question.turnIds[0] === question.turnIds[1] || !question.turnIds.every(id => ids.has(id))
+      if (!Array.isArray(question?.turnIds) || (question.turnIds.length < 1 || question.turnIds.length > 2)
+        || new Set(question.turnIds).size !== question.turnIds.length || !question.turnIds.every(id => ids.has(id))
         || typeof question.question !== "string" || !question.question.trim()) return []
       const text = question.question.trim()
       const key = JSON.stringify([question.turnIds, text])
       if (seen.has(key)) return []
       seen.add(key)
       const existing = previous.find(item => item.text === text
-        && item.turnIds.length === 2 && item.turnIds.every((id, index) => id === question.turnIds[index]))
+        && item.turnIds.length === question.turnIds.length && item.turnIds.every((id, index) => id === question.turnIds[index]))
       if (existing) return kept.includes(existing) ? [] : [existing]
       return [{ id: nextId(), text, turnIds: [...question.turnIds], suggested: true }]
     })
-    const answered = previous.filter(item => item.suggested && (item.note || item.agreement || item.answer)
+    const answered = previous.filter(item => item.suggested && (item.note || item.agreement || item.answer || item.resolved)
       && !generated.includes(item))
-    questions.value = [...kept, ...generated, ...answered]
+    const nextQuestions = [...kept, ...generated, ...answered]
+    try { store({ messages: next, questions: nextQuestions, summary: analysis.summary, revision: analysis.revision }) }
+    catch { saveFailed.value = true; return false }
+    messages.value = next
+    questions.value = nextQuestions
     summary = analysis.summary
-    persist()
+    revision = analysis.revision
+    feedback.value = ""
+    return true
   }
 
-  async function review() {
-    if (pending || closed) return
-    send()
-    const snapshot = messages.value
-    if (!snapshot.length) { feedback.value = "Добавьте реплику."; return }
-    const currentRevision = revision
-    const source = snapshot.map(({ id, text, speaker: slot, startMs, endMs }) => ({
+  function saveReview(next: Message[], currentRevision: number) {
+    const source = next.map(({ id, text, speaker: slot, startMs, endMs }) => ({
       id, text, startMs, endMs, speakerId: slot === null ? undefined : String(slot),
     }))
-    const demo = analyzeExample(source, currentRevision)
-    if (demo) {
-      apply(demo)
-      feedback.value = demo.questions.length ? "" : "Вопросов нет."
-      return
-    }
-    if (!processing) {
-      const limit = Math.min(14, source.length)
-      const step = source.length / limit
-      const excerpt = Array.from({ length: limit }, (_, index) => source[Math.floor((index + 0.5) * step)])
-      summary = excerpt.map(turn => turn.text).join("\n\n")
-      if (persist()) Router.push(page([
-        heading("Краткое изложение", 31),
-        caption("Черновик из исходных реплик."),
-        ...excerpt.map(turn => demoRow(turn.text, () => {
-          Router.pop()
-          chat.jump({ id: turn.id, text: turn.text, turnIds: [turn.id] })
-        })),
-      ], () => Router.pop()))
-      return
-    }
-    feedback.value = "Разбираем…"
-    pending = true
-    try {
-      if (!(await processing.prepare()).analysis) throw new Error("Unavailable")
-      if (closed || revision !== currentRevision) return
-      const result = await processing.analyze(source, currentRevision)
-      if (closed || revision !== currentRevision) return
-      const ids = new Set(source.map(turn => turn.id))
-      if (result.revision !== currentRevision || typeof result.summary !== "string"
-        || !Array.isArray(result.summaryTurnIds) || !result.summaryTurnIds.every(id => ids.has(id))
-        || !Array.isArray(result.questions)) throw new Error("Invalid result")
-      apply(result)
-      feedback.value = result.questions.length ? "" : "Вопросов нет."
-    } catch {
-      if (!closed && revision === currentRevision) feedback.value = "Разбор недоступен."
-    } finally {
-      pending = false
-    }
+    const report = analyzeExample(source, currentRevision) ?? analyzeHearingLocally(source, currentRevision)
+    return apply(report, next)
+  }
+
+  function review() {
+    if (closed) return
+    send()
+    if (!messages.value.length) { feedback.value = "Добавьте реплику."; return }
+    if (summary || saveReview(messages.value, revision)) Router.push(protocolScreen(readProtocol, answer))
   }
 
   function editNames() {
@@ -256,21 +236,47 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
     if (messages.value.length || input.value.trim()) return
     const example = examples[index]
     title.value = example.title
-    if (example.speakers) names.value = example.speakers
-    messages.value = example.lines.map(([slot, text], i) => ({
+    names.value = example.speakers
+    const next = example.lines.map(([slot, text], i) => ({
       id: "example-" + index + "-" + i, speaker: slot, text,
     }))
-    revision++
-    void review()
-    Router.pop()
+    if (saveReview(next, revision + 1)) Router.pop()
+    else toast("Не удалось сохранить пример.")
   }
 
   function showExamples() {
+    const playing = signal<number | null>(null)
+    let player: AudioPlayer | undefined
+    function stop() {
+      const active = player
+      player = undefined
+      active?.stop()
+      playing.value = null
+    }
+    function play(index: number) {
+      const wasPlaying = playing.value === index
+      stop()
+      if (wasPlaying) return
+      try {
+        const active = new AudioPlayer(examples[index].audio)
+        player = active
+        playing.value = index
+        active.addEventListener("completed", () => { if (player === active) stop() })
+        active.play()
+      } catch {
+        stop()
+        toast("Не удалось воспроизвести аудио.")
+      }
+    }
     Router.push(page([
       heading("Примеры"),
-      ...examples.map((example, index) =>
-        demoRow(example.title, () => loadExample(index)).named("example-" + index)),
-    ], () => Router.pop()))
+      caption("Учебные заседания с синтетическими аудиозаписями."),
+      ...examples.map((example, index) => UIColumn(
+        demoRow(example.title, () => loadExample(index)).named("example-" + index),
+        smallButton(() => playing.value === index ? "Остановить" : "Слушать запись", () => play(index))
+          .style({ alignSelf: "flex-start" }).named("example-audio-" + index),
+      ).style({ gap: 5 })),
+    ], () => Router.pop()).onClose(stop))
   }
 
   const answer = (question: Question) => openAnswer(question, updated => {
@@ -305,7 +311,7 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
       smallButton("Аудио", openAudio).style(topAction).named("open-audio-input"),
       audio.canDictate ? smallButton(() => audio.listening() ? "Стоп" : "Слушать", audio.toggleLive)
         .style(topAction) : null,
-      smallButton("Разбор", () => { void review() }).style(topAction).named("open-review"),
+      smallButton("Протокол", review).style(topAction).named("open-review"),
       selection.button.style(topAction),
       smallButton("Ещё", () => Router.push(page([
         heading("Заседание"),

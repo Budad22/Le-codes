@@ -1,3 +1,4 @@
+import { protocolScreen } from "./protocol"
 import { loadHistory, persistHistory } from "../meeting/history"
 import type { Entry, Journal } from "../meeting/history"
 import { isOpenQuestion } from "../meeting/dialogue"
@@ -206,12 +207,10 @@ function showEntry(entry: Entry, edit: EditMeeting, startAt?: Question) {
       smallButton("Папки", () => chooseFolders(selected => {
         saveMeeting({ ...current.value, folders: selected })
       }, current.value.folders), undefined, fontSize).style(toolbarButton).named("move-meeting"),
-      smallButton("Итог", () => Router.push(page([
-        heading("Итог"),
-        caption(current.value.summary),
-      ], () => Router.pop())), undefined, fontSize).style({
+      smallButton("Протокол", () => Router.push(protocolScreen(() => current.value, answer)),
+        undefined, fontSize).style({
         ...toolbarButton, display: () => current.value.summary ? "flex" : "none",
-      }),
+      }).named("saved-protocol"),
       deleteButton("Удалить", () => confirmDeletion(
         "Удалить заседание?",
         "«" + current.value.title + "» исчезнет из всех папок вместе с её репликами и вопросами.",
