@@ -62,7 +62,8 @@ function readEntry(value: unknown): Entry {
   }
   const { id, date, title, summary, folder, speakers, revision } = value
   const folders = [...new Set((value.folders as string[] | undefined) ?? (folder ? [folder] : []))].filter(Boolean)
-  const base = { id, date, title, summary, folders, speakers, revision }
+  const displayTitle = title === "Встреча от " + date ? "Заседание от " + date : title
+  const base = { id, date, title: displayTitle, summary, folders, speakers, revision }
   if (value.messages === undefined && value.questions === undefined) {
     if (!pair(value.quotes, text) || !text(value.question) || !(value.note === undefined || text(value.note))
       || !(value.agreement === undefined || agreement(value.agreement))) throw new Error("Invalid old meeting")

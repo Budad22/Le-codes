@@ -33,7 +33,7 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
   function store(draft = { messages: messages.value, summary, revision }) {
     if (!draft.messages.length) return
     const entry: Entry = {
-      id, date: dateLabel, title: title.value || "Встреча от " + dateLabel,
+      id, date: dateLabel, title: title.value || "Заседание от " + dateLabel,
       ...draft, questions: questions.value, speakers: names.value, folders: folders.value,
     }
     saveMeeting(entry)
@@ -296,7 +296,7 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
   return frame(UIColumn(
     UIRow(
       UIColumn(
-        UIText(initial ? "Правка встречи" : "Новая встреча").style({ fontSize: 21, fontWeight: 600 }),
+        UIText(initial ? "Правка заседания" : "Новое заседание").style({ fontSize: 21, fontWeight: 600 }),
         UIText(() => folderLabels(folders.value)).style({ fontSize: 13, color: ink.textMuted, lineClamp: 1 }),
       ).style({ gap: 3, flexGrow: 1, flexBasis: 0 }),
     ).style({ px: 16, pt: 10, pb: 5, gap: 6, alignItems: "center" }),
@@ -308,7 +308,7 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
       smallButton("Разбор", () => { void review() }).style(topAction).named("open-review"),
       selection.button.style(topAction),
       smallButton("Ещё", () => Router.push(page([
-        heading("Встреча"),
+        heading("Заседание"),
         demoRow("Участники", editNames),
         demoRow("Папки", () => chooseFolders(value => {
           folders.value = value
@@ -329,7 +329,7 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
       return status ? [caption(status)] : []
     }).style({ px: 16 }),
     UIColumn(() => saveFailed.value ? [
-      caption("Не удалось сохранить встречу."),
+      caption("Не удалось сохранить заседание."),
       smallButton("Повторить", () => { persist() }).style({ alignSelf: "flex-start" }),
     ] : []).style({ px: 16, gap: 4 }),
     UIColumn(
@@ -347,7 +347,7 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
 function startApp(processing?: MeetingProcessing) {
   Router.init(page([
     homeIntro(),
-    action("Новая встреча", () => Router.push(compose(undefined, processing))).named("new-meeting"),
+    action("Новое заседание", () => Router.push(compose(undefined, processing))).named("new-meeting"),
     ...journalSections(entry => Router.push(compose(entry, processing)),
       folder => Router.push(compose(undefined, processing, folder))),
   ]))

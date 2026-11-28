@@ -8,11 +8,11 @@
     { "tap": "message-example-0-6", "expect": { "text": "Выбрано: 1" } },
     { "tap": "message-example-0-7", "expect": { "text": "Выбрано: 2" } },
     { "tap": "question-from-selection", "expect": { "text": "Реплик: 2" } },
-    { "type": "linked-question-text", "text": "Когда созвонимся?" },
-    { "tap": "add-linked-question", "expect": { "text": "Когда созвонимся?" } },
+    { "type": "linked-question-text", "text": "Когда продолжится заседание?" },
+    { "tap": "add-linked-question", "expect": { "text": "Когда продолжится заседание?" } },
     { "tap": "select-messages" },
     { "tap": "cancel-selection", "expect": { "text": "Отправить" } },
     { "tap": "screen-back" },
-    { "tap": "open-questions", "expect": { "text": "Когда созвонимся?" } }
+    { "tap": "open-questions", "expect": { "text": "Когда продолжится заседание?" } }
   ]
 }

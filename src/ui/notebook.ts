@@ -71,7 +71,8 @@ export function demoRow(label: string, click: () => void) {
 export function frame(content: UINodeChild, back?: () => void, backLabel = "Назад") {
   const header = UIRow(
     logomark(37),
-    UIText("Протокол").style({ fontFamily: display, fontWeight: 600, fontSize: 22, flexGrow: 1, color: ink.onAccent }),
+    UIText("Протокол заседаний").style({ fontFamily: display, fontWeight: 600, fontSize: 19,
+      lineHeight: "1.12em", flexGrow: 1, flexShrink: 1, color: ink.onAccent }),
     back ? UIButton(UIText("‹ " + backLabel).style({ color: ink.onAccent, fontSize: 15, fontWeight: 600 }))
       .style({ minHeight: 48, px: 8, $pressed: { opacity: 0.68, duration: 110 } })
       .onClick(back).named("screen-back") : null,
@@ -94,7 +95,7 @@ export function page(children: UINodeChild[], back?: () => void) {
 export function homeIntro() {
   return UIColumn(
     UIRow(
-      heading("Встречи", 40).style({ flexGrow: 1, flexBasis: 0 }),
+      heading("Заседания", 40).style({ flexGrow: 1, flexBasis: 0 }),
     ).style({ alignItems: "center", gap: 6 }),
     UIText("Записи, реплики и вопросы.").style({
       fontSize: 16, color: ink.textMuted, lineHeight: "1.45em", maxWidth: 310,

@@ -91,8 +91,8 @@ function confirmDeletion(title: string, detail: string, remove: () => void, with
     action(withMeetings ? "Удалить только папку" : "Удалить", () => confirm(remove))
       .style({ bgColor: withMeetings ? ink.accent : ink.danger }).named("confirm-delete"),
     withMeetings ? UIColumn(
-      caption("При удалении вместе с папкой встречи и их вопросы исчезнут и из других папок."),
-      action("Удалить папку и встречи", () => confirm(withMeetings))
+      caption("При удалении вместе с папкой заседания и их вопросы исчезнут и из других папок."),
+      action("Удалить папку и заседания", () => confirm(withMeetings))
         .style({ bgColor: ink.danger }).named("delete-with-meetings"),
     ).style({ gap: 8 }) : null,
     smallButton("Отмена", () => Router.pop()).named("cancel-delete"),
@@ -155,7 +155,7 @@ export function chooseFolders(select?: (folders: string[]) => void, initial: str
   }
   name.onSubmit(useName).onChange(() => { error.value = "" })
   Router.push(page([
-    heading(select ? "Папки встречи" : "Новая папка"),
+    heading(select ? "Папки заседания" : "Новая папка"),
     ...(select ? [
       caption("Отметьте нужные папки."),
       UIColumn(() => names.value.map((folder, i) => smallButton(
@@ -213,7 +213,7 @@ function showEntry(entry: Entry, edit: EditMeeting, startAt?: Question) {
         ...toolbarButton, display: () => current.value.summary ? "flex" : "none",
       }),
       deleteButton("Удалить", () => confirmDeletion(
-        "Удалить встречу?",
+        "Удалить заседание?",
         "«" + current.value.title + "» исчезнет из всех папок вместе с её репликами и вопросами.",
         () => update({ ...journal.value, entries: journal.value.entries.filter(item => item.id !== entry.id) }),
       ), fontSize).style(toolbarButton).named("delete-meeting"),
@@ -236,7 +236,7 @@ function showFolder(folder: string, edit: EditMeeting, create: (folder: string) 
   }
   return page([
     heading(folderLabel(folder)),
-    action("Новая встреча", () => create(folder)).named("new-meeting-in-folder"),
+    action("Новое заседание", () => create(folder)).named("new-meeting-in-folder"),
     UIColumn(() => {
       const group = folders.value.get(folder) ?? []
       return [
@@ -244,14 +244,14 @@ function showFolder(folder: string, edit: EditMeeting, create: (folder: string) 
           () => Router.push(showOpenQuestions(edit, folder))).named("folder-questions"),
         ...(group.length ? group.map(entry => journalRow(
           entry.title, entry.date, () => Router.push(showEntry(entry, edit)),
-        ).named("folder-entry")) : [caption("В этой папке пока нет встреч.")]),
+        ).named("folder-entry")) : [caption("В этой папке пока нет заседаний.")]),
       ]
     }).style({ gap: 8 }),
     folder ? deleteButton("Удалить папку", () => {
       const hasMeetings = Boolean(folders.value.get(folder)?.length)
       confirmDeletion(
         "Удалить папку?",
-        hasMeetings ? "Если удалить только папку, встречи останутся в журнале." : "«" + folder + "»",
+        hasMeetings ? "Если удалить только папку, заседания останутся в журнале." : "«" + folder + "»",
         () => removeFolder(false),
         hasMeetings ? () => removeFolder(true) : undefined,
       )
@@ -280,7 +280,7 @@ function showOpenQuestions(edit: EditMeeting, folder?: string) {
     })
     return sections.length ? sections : [caption(readable
       ? (open ? "Открытых вопросов нет." : "Решённых вопросов нет.")
-      : "Не удалось открыть историю встреч.")]
+      : "Не удалось открыть историю заседаний.")]
   }).style({ gap: 16, px: "comfort-x", pt: 12, pb: "comfort-bottom" })
   return frame(UIColumn(
     UIColumn(
@@ -300,7 +300,7 @@ export function journalSections(edit: EditMeeting, create: (folder: string) => v
     sectionTitle("Папки"),
     demoRow("Новая папка", () => chooseFolders()).named("new-folder"),
     UIColumn(() => readable ? [...folders.value].map(([folder, group], index) => journalRow(
-      folderLabel(folder), "Встреч: " + group.length, () => Router.push(showFolder(folder, edit, create)),
+      folderLabel(folder), "Заседаний: " + group.length, () => Router.push(showFolder(folder, edit, create)),
     ).named(folder ? "journal-folder-" + index : "unfiled-folder")) : [caption(
       "Не удалось открыть локальную историю.",
     )]).style({ gap: 8 }),
