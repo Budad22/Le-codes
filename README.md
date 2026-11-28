@@ -38,6 +38,10 @@ python tests/engine/local-model/prepare_speech.py
 
 Опубликованное приложение помещает вложение в очередь LeCodes, команда обрабатывает его своим сервисом распознавания. Аудио в очереди очищается после результата, отмены или истечения срока. Для конкурсного маршрута поддерживаются файлы до 10 МБ. [Настройка сервиса и воркера](transcription/README.md#воркер-опубликованного-приложения)
 
+## Сервер разбора
+
+В сохранённом заседании откройте **«Ещё» → «Сервер разбора»**, введите `https://100.91.51.27:8444` и ключ. Телефон должен видеть сервер через Tailscale и доверять его HTTPS-сертификату. В **«Протоколе»** нажмите **«Найти несостыковки»**. Приложение отправляет текст реплик и запрос `disagreements`, добавляет вопросы в заседание и привязывает их к обеим исходным репликам. [Контракт API](engine/remote/README.md#анализ-судебного-заседания)
+
 ## Диалог и вопросы
 
 - В «Примерах» три фрагмента реальных заседаний. Откройте диалог, чтобы посмотреть пересказ и вопросы со ссылками на реплики.
@@ -48,7 +52,7 @@ python tests/engine/local-model/prepare_speech.py
 ## Проверки
 
 ```powershell
-npx --yes lecodes-cli@2.14.8 test tests/ui/meeting.flow.json tests/ui/folder-audio.flow.json tests/ui/selection.flow.json tests/ui/audio-protocol.flow.json
+npx --yes lecodes-cli@2.14.8 test tests/ui/meeting.flow.json tests/ui/folder-audio.flow.json tests/ui/selection.flow.json tests/ui/audio-protocol.flow.json tests/ui/hearing-analysis.flow.json
 node --test tests/engine/*.test.mjs
 ```
 

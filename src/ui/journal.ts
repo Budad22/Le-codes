@@ -1,4 +1,5 @@
 import { protocolScreen } from "./protocol"
+import { openHearingServerSettings } from "./analysis-settings"
 import { modelRecapVersion } from "../meeting/recap"
 import { setAudioAttachment } from "../meeting/audio-attachments"
 import { loadHistory, persistHistory } from "../meeting/history"
@@ -217,6 +218,11 @@ function showEntry(entry: Entry, edit: EditMeeting, startAt?: Question) {
       if (!latest) return
       try { saveMeeting({ ...latest, summary, summaryVersion: modelRecapVersion }) }
       catch { toast("Не удалось сохранить пересказ.") }
+    }, questions => {
+      const latest = journal.value.entries.find(saved => saved.id === entry.id)
+      if (!latest) return false
+      try { saveMeeting({ ...latest, questions }); return true }
+      catch { return false }
     }))
   }
 
@@ -241,6 +247,10 @@ function showEntry(entry: Entry, edit: EditMeeting, startAt?: Question) {
           saveMeeting({ ...current.value, folders: selected })
         }, current.value.folders)
       }).named("move-meeting"),
+      demoRow("Сервер разбора", () => {
+        more.value = false
+        void openHearingServerSettings()
+      }).named("saved-hearing-server-settings"),
       deleteButton("Удалить заседание", () => {
         more.value = false
         confirmDeletion(

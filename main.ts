@@ -7,6 +7,7 @@ import type { Message, Question, Speaker } from "./src/meeting/dialogue"
 import type { Analysis, MeetingProcessing } from "./src/contracts/meeting-engine"
 import type { Entry } from "./src/meeting/history"
 import { audioInput } from "./src/ui/audio-input"
+import { openHearingServerSettings } from "./src/ui/analysis-settings"
 import { transcriptDraft } from "./src/ui/transcript-draft"
 import { meetingTabs, messageSelection, openAnswer, smallButton, speakerName, timeline } from "./src/ui/dialogue"
 import { chooseFolders, folderLabels, journalSections, saveMeeting } from "./src/ui/journal"
@@ -77,6 +78,12 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
     summaryVersion = modelRecapVersion
     persist()
   }
+  function saveAnalysisQuestions(next: Question[]) {
+    try { store({ messages: messages.value, questions: next, summary, summaryVersion, revision }) }
+    catch { return false }
+    questions.value = next
+    return true
+  }
   function rememberAudio(name?: string) {
     audioName.value = name
     persist()
@@ -94,7 +101,7 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
       if (!audio.applyDraft(draft => saveReview([
         ...messages.value, ...draft.map(item => ({ ...item, id: nextId() })),
       ], revision + 1))) return false
-      Router.replace(protocolScreen(readProtocol, answer, saveModelRecap))
+      Router.replace(protocolScreen(readProtocol, answer, saveModelRecap, saveAnalysisQuestions))
       return true
     }, () => openAudio(true)))
   }
@@ -210,7 +217,7 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
     if (closed) return
     send()
     if (!messages.value.length) { feedback.value = "Добавьте реплику."; return }
-    if (summary || saveReview(messages.value, revision)) Router.push(protocolScreen(readProtocol, answer, saveModelRecap))
+    if (summary || saveReview(messages.value, revision)) Router.push(protocolScreen(readProtocol, answer, saveModelRecap, saveAnalysisQuestions))
   }
 
   function editNames() {
@@ -335,6 +342,7 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
         heading("Заседание"),
         demoRow("Участники", editNames),
         demoRow("Сервер расшифровки", audio.settings).named("asr-settings"),
+        demoRow("Сервер разбора", () => { void openHearingServerSettings() }).named("hearing-server-settings"),
         demoRow("Папки", () => chooseFolders(value => {
           folders.value = value
           persist()

@@ -2,6 +2,8 @@ import { dialogueForReview, isOpenQuestion } from "../meeting/dialogue"
 import type { Message, Question } from "../meeting/dialogue"
 import { analyzeExample } from "../meeting/examples"
 import { analyzeHearingLocally, hearingSummaryVersion } from "../meeting/hearing-review"
+import { findHearingDisagreements, mergeHearingFindings, readHearingServer } from "../meeting/hearing-analysis"
+import type { TranscriptionConnection } from "../meeting/transcription"
 import { modelRecapVersion, summarizeWithModel } from "../meeting/recap"
 import { questionCard, smallButton, timeline } from "./dialogue"
 import { caption, frame, heading, ink, page, readingText, sectionTitle } from "./notebook"
@@ -35,12 +37,52 @@ function openSources(read: () => ProtocolData, question: Question) {
 }
 
 export function protocolScreen(
-  read: () => ProtocolData, answer: (question: Question) => void, saveRecap?: (text: string) => void,
+  read: () => ProtocolData,
+  answer: (question: Question) => void,
+  saveRecap: (text: string) => void,
+  saveQuestions: (questions: Question[]) => boolean,
 ) {
   const back = () => Router.pop()
   const generated = signal("")
   const pending = signal(false)
+  const checking = signal(false)
+  const analysisStatus = signal("")
+  const analysisServer = signal<TranscriptionConnection | null>(null)
   let started = false
+
+  async function runAnalysis() {
+    const connection = analysisServer.value
+    if (!connection || checking.value) return
+    const snapshot = read().messages
+    checking.value = true
+    analysisStatus.value = ""
+    try {
+      const findings = await findHearingDisagreements(connection, snapshot)
+      const current = read()
+      if (current.messages !== snapshot) {
+        analysisStatus.value = "Диалог изменился. Запустите разбор снова."
+        return
+      }
+      let sequence = current.questions.length
+      const registered = new Set(current.questions.map(question => question.id))
+      const questions = mergeHearingFindings(current.questions, findings, () => {
+        let id = "analysis-" + (++sequence)
+        while (registered.has(id)) id = "analysis-" + (++sequence)
+        registered.add(id)
+        return id
+      })
+      const added = questions.length - current.questions.length
+      if (added && !saveQuestions(questions)) {
+        analysisStatus.value = "Не удалось сохранить результаты разбора."
+        return
+      }
+      analysisStatus.value = added ? "Добавлено вопросов: " + added : "Новых несостыковок нет."
+    } catch (cause) {
+      analysisStatus.value = cause instanceof Error ? cause.message : "Не удалось выполнить разбор."
+    } finally {
+      checking.value = false
+    }
+  }
   const summary = computed(() => {
     const data = read()
     if (!data.summary || data.summaryVersion === hearingSummaryVersion || data.summaryVersion === modelRecapVersion) {
@@ -56,16 +98,21 @@ export function protocolScreen(
       const recap = generated.value || (read().summaryVersion === modelRecapVersion ? summary.value : "")
       if (recap) return recap.split(/\n+/u).filter(Boolean).map(line => readingText(line))
       return summary.value ? summary.value.split(/\n{2,}/u).map(block => {
-      const [title, ...points] = block.split("\n")
-      return points.length ? UIColumn(
-        sectionTitle(title),
-        ...points.map(point => readingText(point)),
-      ).style({ gap: 5 }) : readingText(title)
+        const [title, ...points] = block.split("\n")
+        return points.length ? UIColumn(
+          sectionTitle(title),
+          ...points.map(point => readingText(point)),
+        ).style({ gap: 5 }) : readingText(title)
       }) : [caption("Сначала добавьте реплики.")]
     }).style({
       p: 15, gap: 13, borderRadius: 12, bgColor: ink.surface, border: "1px solid " + ink.border,
     }).named("hearing-summary"),
     sectionTitle("Вопросы для уточнения"),
+    UIColumn(() => analysisServer.value && read().messages.length > 1 ? [
+      smallButton(() => checking.value ? "Ищем несостыковки…" : "Найти несостыковки",
+        () => { void runAnalysis() }).style({ alignSelf: "flex-start" }).named("find-hearing-disagreements"),
+      analysisStatus.value ? caption(analysisStatus.value) : null,
+    ] : []).style({ gap: 5 }),
     UIColumn(() => {
       const questions = read().questions.filter(isOpenQuestion)
       return questions.length ? questions.map(question => questionCard(
@@ -74,6 +121,7 @@ export function protocolScreen(
       )) : [caption("Открытых вопросов нет.")]
     }).style({ gap: 10 }),
   ], back).onOpen(() => {
+    void readHearingServer().then(connection => { analysisServer.value = connection })
     const data = read()
     if (started || !data.messages.length || data.summaryVersion === modelRecapVersion) return
     started = true
@@ -81,7 +129,7 @@ export function protocolScreen(
     void summarizeWithModel(data.messages).then(text => {
       if (!text || read().messages !== data.messages) return
       generated.value = text
-      saveRecap?.(text)
+      saveRecap(text)
     }).finally(() => { pending.value = false })
   })
 }
