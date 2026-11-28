@@ -1,0 +1,5 @@
+root ::= "{" ws "\"issues\"" ws ":" ws "[" ws (row (ws "," ws row)*)? ws "]" ws "}"
+row ::= "[" ws index ws "," ws index ws "," ws "\"" topic "\"" ws "," ws ("0" | index) ws "]"
+index ::= [1-9] [0-9]*
+topic ::= "срок" | "количество" | "стоимость" | "ответственный" | "место" | "способ" | "результат" | "другое"
+ws ::= [ \t\r\n]*

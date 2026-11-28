@@ -1,0 +1,21 @@
+{
+  "source": "https://esc-corpus.ru/episodes",
+  "reference": "One-based row numbers in the corpus episode transcript, paired with the corpus's own speaker codes and timestamps. Cases were selected and labeled before running the detectors. The same event can have multiple acceptable sources per speaker. Meeting topics are scored separately from the two supporting utterances.",
+  "cases": [
+    {"episode":"escAF011_21m","rows":[3,6],"sha256":"3bd4057b8f5303260bec982a05dec95caed75a7ee5e17006ebaf738b8f36ac80","sides":[[4,6],[5]],"topic":"другое","meaning":"Собеседники расходятся в том, замечает ли партнёр проблему до явного сигнала."},
+    {"episode":"escAF011_21m","rows":[10,13],"sha256":"805c92ade8a015b72abcb4043894b175a2fe83ec0b833c1fd7c8fc7af5235709","sides":[[11],[10,12]],"topic":"другое","meaning":"Один связывает трудности с рабочим графиком, другая оспаривает это объяснение."},
+    {"episode":"escAF011_21m","rows":[14,17],"sha256":"0cf3b7c7e18cba865b620f708497840abb724c55a79d853e7d5092223802f25b","sides":[[14,16],[15]],"topic":"другое","meaning":"Собеседники расходятся в оценке того, совпадали ли их взгляды в начале отношений."},
+    {"episode":"escAF011_21m","rows":[40,44],"sha256":"cd57bc665f15401e260ef5a8c382f360c2e17b241de2727c61d36ac7a288c124","sides":[[42],[43]],"topic":"результат","meaning":"Один приписывает собеседнице требование, она отрицает, что высказывала его."},
+    {"episode":"escAF011_21m","rows":[78,81],"sha256":"e475ab58558c2de966c65f86b9ba210b7431897ae0adf9c44314ccc3eebd3146","sides":[[80],[81]],"topic":"количество","meaning":"Участники по-разному оценивают, сколько раз один просил переключить музыку."},
+    {"episode":"escAF002_19m","rows":[17,22],"sha256":"08f3d487f63666d63783b3e5e24fd8d8660027320a191bcc6e558b7ac80dca1f","sides":[[19,21],[20,22]],"topic":"другое","meaning":"Разные оценки того, насколько хорошо получались стрелки в школьные годы."},
+    {"episode":"escAF002_19m","rows":[25,28],"sha256":"b0220ff9d1f1f1f7c433040bb7915025f0c2f50db5c4028f6540bdd4c6b1f99b","sides":[[25,27],[26]],"topic":"другое","meaning":"Одна считает, что тональная основа заметно не подходила, другая считает это преувеличением."},
+    {"episode":"escAF002_19m","rows":[39,43],"sha256":"e85289cbf3944fee9753e203056668355877680cfccf2a1572eb5f15f57a7a8c","sides":[[39,41],[40]],"topic":"другое","meaning":"Различные оценки состояния кожи одного и того же человека."},
+    {"episode":"escAF002_04m","rows":[59,63],"sha256":"cd99410ffd524648e50ee297c780078a6f694bbf3b80287d4f552a39dd794355","sides":[],"meaning":"Вопрос о направлении поездки и ответ."},
+    {"episode":"escAF002_04m","rows":[94,98],"sha256":"4bffb963b4cd81c3859d694436bf5645128636fd3c1d7438523d2f24dd1a6783","sides":[],"meaning":"Ответ о переписке исправляет сама говорящая."},
+    {"episode":"escAF002_04m","rows":[176,180],"sha256":"32f59dda913f65e214267c0e49ac9d5b4e805492bc1a3faab8f55c23c575c827","sides":[],"meaning":"Одна заметила взгляд официанта, другая не следила за ним."},
+    {"episode":"escAF002_04m","rows":[187,193],"sha256":"417c3e9a06ba034907ec37041469b603f1c235b29e3043050f4b100f57fe7e4c","sides":[],"meaning":"Обсуждают заказ и спрашивают о возврате денег."},
+    {"episode":"escAF002_19m","rows":[9,15],"sha256":"e12b674cd8de3379e43426f33a8f7c24e5330b417207a989f2b7ce0eb75733c6","sides":[],"meaning":"Собеседницы соглашаются относительно макияжа блогера."},
+    {"episode":"escAF002_19m","rows":[62,66],"sha256":"3e7328c7915de2a856b6f58d4e75ff547e8a351f022ca9d6c3f9df063eab43f7","sides":[],"meaning":"Вопросы о продуктах и рассказ о собственном опыте."},
+    {"episode":"escAF011_21m","rows":[66,71],"sha256":"e316173220a9a8b0c5ca9902bdc11e143b82ed27ff96cbcfce49167dbf14aecc","sides":[],"meaning":"После уточняющего вопроса выбирают место."}
+  ]
+}

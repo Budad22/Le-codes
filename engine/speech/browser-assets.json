@@ -1,0 +1,52 @@
+[
+  {
+    "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.7/sherpa-onnx-wasm-simd-v1.13.7-speaker-diarization.tar.bz2",
+    "sha256": "f197725498893010a8da8f18c62ee67c62ed7294ab33d68a0b182211fcba0b7d",
+    "members": {
+      "./sherpa-onnx-wasm-simd-v1.13.7-speaker-diarization/sherpa-onnx-speaker-diarization.js": "sherpa-onnx-speaker-diarization.js",
+      "./sherpa-onnx-wasm-simd-v1.13.7-speaker-diarization/sherpa-onnx-wasm-main-speaker-diarization.data": "sherpa-onnx-wasm-main-speaker-diarization.data",
+      "./sherpa-onnx-wasm-simd-v1.13.7-speaker-diarization/sherpa-onnx-wasm-main-speaker-diarization.js": "sherpa-onnx-wasm-main-speaker-diarization.js",
+      "./sherpa-onnx-wasm-simd-v1.13.7-speaker-diarization/sherpa-onnx-wasm-main-speaker-diarization.wasm": "sherpa-onnx-wasm-main-speaker-diarization.wasm"
+    }
+  },
+  {
+    "url": "https://registry.npmjs.org/onnxruntime-web/-/onnxruntime-web-1.23.2.tgz",
+    "sha256": "0b8707d7efab9a2bea63564d66cad79e897cfd0bd627e5ae000488ffc1c45c7d",
+    "members": {
+      "package/dist/ort.wasm.min.mjs": "ort.wasm.min.mjs",
+      "package/dist/ort-wasm-simd-threaded.mjs": "ort-wasm-simd-threaded.mjs",
+      "package/dist/ort-wasm-simd-threaded.wasm": "ort-wasm-simd-threaded.wasm"
+    }
+  },
+  {
+    "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-streaming-t-one-russian-2025-09-08.tar.bz2",
+    "packed_sha256": "1affcdc0ea2784a372cd83f6a20f3a52a1a7cb6bce23e5628bf79933369660f9",
+    "sha256": "b9c907450e99a6e5049e279bf18368a17db0bdc5e63b7fa978943138debbe3ae",
+    "members": {
+      "sherpa-onnx-streaming-t-one-russian-2025-09-08/model.onnx": "model.onnx",
+      "sherpa-onnx-streaming-t-one-russian-2025-09-08/tokens.txt": "tokens.txt",
+      "sherpa-onnx-streaming-t-one-russian-2025-09-08/LICENSE": "LICENSE"
+    },
+    "recognizer": "t-one"
+  },
+  {
+    "recognizer": "giga",
+    "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-ctc-punct-giga-am-v3-russian-2025-12-16.tar.bz2",
+    "sha256": "20e41e160efa6f2460a7ef6554cdbbb9e8fffb2b92e6bc708e9406bd8b9256ea",
+    "packed_files": {
+      "model.onnx": "5126b1bbd895062d5947dd92f73df6c901aaf740806fc95de2481937ad5618e0",
+      "weights.q4": "6929f160969fbd47c6ac839c0b27f164ca4fc943300ff2425106b79ae091ce6d",
+      "weights.json": "6e44f30af5c8aa382135ad01cccbd01e3bec551936cd8a60a914d50575bc15fa"
+    },
+    "members": {
+      "sherpa-onnx-nemo-ctc-punct-giga-am-v3-russian-2025-12-16/model.int8.onnx": "model.onnx",
+      "sherpa-onnx-nemo-ctc-punct-giga-am-v3-russian-2025-12-16/tokens.txt": "tokens.txt",
+      "sherpa-onnx-nemo-ctc-punct-giga-am-v3-russian-2025-12-16/LICENSE": "LICENSE"
+    }
+  },
+  {
+    "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_eres2net_sv_en_voxceleb_16k.onnx",
+    "sha256": "c4947caf150b8502fdd75bbe4089b971ab1ec42e90ee3ba547faca2cde44d9ee",
+    "replace_diarizer_embedding": true
+  }
+]
