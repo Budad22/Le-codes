@@ -5,6 +5,7 @@ import { createServer as createHttpsServer } from "node:https"
 import { isIPv4 } from "node:net"
 import { pathToFileURL } from "node:url"
 import { analyze } from "../expectations/meeting.mjs"
+import { analyzeHearing, hearingInput } from "../hearing/analysis.mjs"
 import { maxTranscriptBytes, readTranscript, reportForClient } from "./meeting-protocol.mjs"
 
 const binary = 'root ::= "0" | "1"'
@@ -13,11 +14,16 @@ for (const [format, file] of Object.entries({ select: "selector", spans: "spans"
   grammar[format] = readFileSync(new URL(`../expectations/${file}.gbnf`, import.meta.url), "utf8")
 }
 
-export function meetingInference({ upstream, adapterIds = {}, fetchImpl = fetch }) {
+function localEndpoint(upstream) {
   const endpoint = new URL("/v1/chat/completions", upstream)
   if (endpoint.protocol !== "http:" || endpoint.hostname !== "127.0.0.1") {
     throw Error("The inference server must listen on local loopback")
   }
+  return endpoint
+}
+
+export function meetingInference({ upstream, adapterIds = {}, fetchImpl = fetch }) {
+  const endpoint = localEndpoint(upstream)
   if (Object.values(adapterIds).some(id => !Number.isSafeInteger(id) || id < 0)) {
     throw Error("Adapter IDs must be nonnegative integers")
   }
@@ -38,7 +44,29 @@ export function meetingInference({ upstream, adapterIds = {}, fetchImpl = fetch 
   }, { selector: true, topicVerifier: adapterIds.topicPair != null, includeResolved: true })
 }
 
-export function meetingServer({ token, infer, tls }) {
+export function hearingInference({ summaryUpstream, disagreementUpstream, adapterIds = {}, fetchImpl = fetch }) {
+  const endpoints = { summary: localEndpoint(summaryUpstream), disagreements: localEndpoint(disagreementUpstream) }
+  if (Object.entries(adapterIds).some(([task, id]) => !Object.hasOwn(endpoints, task) || !Number.isSafeInteger(id) || id < 0)) {
+    throw Error("Configure numeric adapter IDs for summary or disagreements")
+  }
+  return (input, signal) => analyzeHearing(input, async (messages, task) => {
+    const adapter = adapterIds[task]
+    const response = await fetchImpl(endpoints[task], {
+      method: "POST", headers: { "Content-Type": "application/json" }, signal,
+      body: JSON.stringify({ messages, temperature: 0, max_tokens: 768,
+        response_format: { type: "json_object" }, chat_template_kwargs: { enable_thinking: false },
+        ...(adapter != null ? { lora: [{ id: adapter, scale: 1 }] } : {}) }),
+    })
+    if (!response.ok) throw Error("Hearing inference failed")
+    const choice = (await response.json()).choices?.[0]
+    if (choice?.finish_reason !== "stop" || typeof choice.message?.content !== "string") {
+      throw Error("Hearing inference returned an incomplete response")
+    }
+    return choice.message.content
+  })
+}
+
+export function meetingServer({ token, infer, inferHearing, tls }) {
   if (typeof token !== "string" || token.length < 32) throw Error("Configure a private API token")
   const expected = Buffer.from("Bearer " + token)
   let active = false
@@ -49,7 +77,8 @@ export function meetingServer({ token, infer, tls }) {
         "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store",
       }).end(value == null ? undefined : JSON.stringify(value))
     }
-    if (req.url !== "/v1/meeting/disagreements") return send(404, { error: "Not found" })
+    const hearing = req.url === "/v1/hearing/analysis" && typeof inferHearing === "function"
+    if (!hearing && req.url !== "/v1/meeting/disagreements") return send(404, { error: "Not found" })
     if (origin) {
       if (!/^http:\/\/127\.0\.0\.1:\d{1,5}$/u.test(origin)) return send(403, { error: "Origin denied" })
       res.setHeader("Access-Control-Allow-Origin", origin)
@@ -73,7 +102,7 @@ export function meetingServer({ token, infer, tls }) {
     active = true
     const abort = new AbortController()
     res.once("close", () => abort.abort())
-    const signal = AbortSignal.any([abort.signal, AbortSignal.timeout(5 * 60_000)])
+    const signal = AbortSignal.any([abort.signal, AbortSignal.timeout((hearing ? 15 : 5) * 60_000)])
     try {
       let bytes = 0
       const chunks = []
@@ -86,10 +115,13 @@ export function meetingServer({ token, infer, tls }) {
         }
         chunks.push(chunk)
       }
-      let turns
-      try { turns = readTranscript(JSON.parse(Buffer.concat(chunks).toString("utf8"))) }
+      let input
+      try {
+        const body = JSON.parse(Buffer.concat(chunks).toString("utf8"))
+        input = hearing ? hearingInput(body) : readTranscript(body)
+      }
       catch (error) { return send(400, { error: error instanceof SyntaxError ? "Ожидаю JSON с репликами" : error.message }) }
-      return send(200, reportForClient(await infer(turns, signal)))
+      return send(200, hearing ? await inferHearing(input, signal) : reportForClient(await infer(input, signal)))
     } catch {
       return send(signal.aborted ? 504 : 502, { error: signal.aborted
         ? "Время анализа истекло" : "Модель на сервере не закончила анализ" })
@@ -102,7 +134,11 @@ export function meetingServer({ token, infer, tls }) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const adapterIds = JSON.parse(process.env.MEETING_ADAPTERS ?? "{}")
-  const infer = meetingInference({ upstream: process.env.MEETING_UPSTREAM ?? "http://127.0.0.1:8080", adapterIds })
+  const upstream = process.env.MEETING_UPSTREAM ?? "http://127.0.0.1:8080"
+  const infer = meetingInference({ upstream, adapterIds })
+  const inferHearing = hearingInference({ summaryUpstream: process.env.HEARING_SUMMARY_UPSTREAM ?? upstream,
+    disagreementUpstream: process.env.HEARING_DISAGREEMENTS_UPSTREAM ?? upstream,
+    adapterIds: JSON.parse(process.env.HEARING_ADAPTERS ?? "{}") })
   const port = Number(process.env.MEETING_API_PORT ?? 18740)
   const host = process.env.MEETING_API_BIND ?? "127.0.0.1"
   let tls
@@ -113,7 +149,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     }
     tls = { cert: readFileSync(process.env.MEETING_TLS_CERT), key: readFileSync(process.env.MEETING_TLS_KEY) }
   }
-  meetingServer({ token: process.env.MEETING_API_TOKEN, infer, tls }).listen(port, host, () => {
-    console.log("Meeting API listening at " + host + ":" + port)
+  meetingServer({ token: process.env.MEETING_API_TOKEN, infer, inferHearing, tls }).listen(port, host, () => {
+    console.log("Hearing analysis API listening at " + host + ":" + port)
   })
 }

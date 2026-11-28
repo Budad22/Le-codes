@@ -19,7 +19,7 @@ import org.json.JSONObject;
 
 /** Sends transcript requests to the single server trusted by this build. */
 final class RemoteAnalysis {
-    static final String PATH = "/v1/meeting/disagreements";
+    static final String PATH = "/v1/hearing/analysis";
     static final int MAX_TRANSCRIPT = 512 * 1024;
     private final URL endpoint;
     private final SSLContext tls;
@@ -66,7 +66,7 @@ final class RemoteAnalysis {
             connection.setSSLSocketFactory(tls.getSocketFactory());
             connection.setInstanceFollowRedirects(false);
             connection.setConnectTimeout(5000);
-            connection.setReadTimeout(310000);
+            connection.setReadTimeout(910000);
             connection.setRequestMethod("POST");
             connection.setRequestProperty("Content-Type", "application/json");
             connection.setRequestProperty("Authorization", authorization);

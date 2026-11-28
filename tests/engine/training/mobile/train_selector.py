@@ -33,6 +33,8 @@ def main():
     parser.add_argument("--eval-interval", type=int, default=35)
     parser.add_argument("--validation-limit", type=int)
     parser.add_argument("--steps", type=int, default=140)
+    parser.add_argument("--context", type=int, default=512)
+    parser.add_argument("--accumulation", type=int, default=4)
     parser.add_argument("--learning-rate", type=float, default=0.00008)
     options = parser.parse_args()
     if not torch.cuda.is_available():
@@ -50,7 +52,7 @@ def main():
             prompt = tokenizer.apply_chat_template(item["messages"], tokenize=True, add_generation_prompt=True,
                                                    return_dict=False, **template)
             answer = tokenizer.encode(item["answer"],add_special_tokens=False)+[tokenizer.eos_token_id]
-            if len(prompt) + len(answer) > 512:
+            if len(prompt) + len(answer) > options.context:
                 if options.skip_long_examples:
                     skipped += 1
                     continue
@@ -58,7 +60,7 @@ def main():
             result.append({"input_ids":prompt+answer,"labels":[-100]*len(prompt)+answer})
         if not result:
             raise ValueError(f"No usable examples in {split}")
-        print(f"{split}: {len(result)} examples, {skipped} over 512 tokens", flush=True)
+        print(f"{split}: {len(result)} examples, {skipped} over {options.context} tokens", flush=True)
         return result
 
     train, validation = dataset("train"), dataset("validation")
@@ -81,7 +83,7 @@ def main():
 
     interval = min(options.eval_interval, options.steps)
     args = TrainingArguments(output_dir="selector-checkpoints",per_device_train_batch_size=1,
-        per_device_eval_batch_size=1,gradient_accumulation_steps=4,max_steps=options.steps,
+        per_device_eval_batch_size=1,gradient_accumulation_steps=options.accumulation,max_steps=options.steps,
         learning_rate=options.learning_rate,warmup_steps=8,lr_scheduler_type="cosine",logging_steps=5,
         logging_first_step=True,
         eval_strategy="steps",eval_steps=interval,save_strategy="steps",save_steps=interval,save_total_limit=2,

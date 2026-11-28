@@ -8,7 +8,7 @@
 </head>
 <body>
   <main>
-    <label>Режим <select id="mode"><option value="probe">Проверка устройства</option><option value="meeting">Анализ разговора</option></select></label>
+    <label>Режим <select id="mode"><option value="probe">Проверка устройства</option><option value="meeting">Анализ заседания</option></select></label>
     <label id="weights-label" hidden>Файлы модели GGUF <input type="file" id="weights" accept=".gguf" multiple></label>
     <p id="probe-description">Qwen2.5‑0.5B Instruct · WASM · первая загрузка около 429 МБ</p>
     <button id="prepare" type="button">Подготовить модель</button>
@@ -16,9 +16,9 @@
     <div id="offline" hidden><button id="save-offline" type="button">Сохранить для работы без сети</button>
       <span role="status" id="offline-status"></span></div>
     <fieldset id="recording" hidden>
-      <legend>Два участника</legend>
+      <legend>Запись заседания</legend>
       <button type="button" id="prepare-speech">Подготовить распознавание</button>
-      <button type="button" id="record" disabled>Записать разговор</button>
+      <button type="button" id="record" disabled>Записать заседание</button>
       <label>Аудиофайл <input type="file" id="audio-file" accept="audio/*" disabled></label>
       <button type="button" id="stop-speech" hidden>Остановить</button>
       <p id="speech-status" role="status"></p>
@@ -30,15 +30,16 @@
       <textarea id="dialog" rows="4" maxlength="500" required spellcheck="false" autocomplete="off" autocorrect="off" placeholder="Вставьте короткий вымышленный диалог"></textarea>
       <div id="remote-settings" hidden>
         <label>Ключ сервера <input id="remote-key" type="password" autocomplete="off"></label>
-        <p>При поиске расхождений на сервер отправляется текст разговора с метками участников. Аудио и саммари обрабатываются на устройстве.</p>
+        <p>При поиске расхождений на сервер отправляется текст заседания с метками говорящих. Аудио и краткое изложение обрабатываются на устройстве.</p>
       </div>
       <button id="analyze" disabled>Извлечь день недели</button>
-      <button id="save-meeting" type="button" hidden disabled>Скачать итог разговора</button>
-      <button id="summary" type="submit" hidden disabled>Саммари разговора</button>
+      <button id="save-meeting" type="button" hidden disabled>Скачать разбор заседания</button>
+      <button id="summary" type="submit" hidden disabled>Краткое изложение</button>
     </form>
     <button id="cancel" type="button" hidden>Остановить анализ</button>
     <p id="timing"></p>
     <output id="result" aria-live="polite"></output>
+    <section id="review-result" aria-live="polite" aria-label="Вопросы по заседанию"></section>
   </main>
   <script type="module" src="/main.js"></script>
 </body>

@@ -1,7 +1,7 @@
 // Android's local server serves this page and performs inference in the same process tree.
 export async function openNativeMeeting(key, port) {
   if (!["127.0.0.1", "localhost", "[::1]"].includes(location.hostname) || !key || !Number.isInteger(port) || port < 1 || port > 65535) {
-    throw Error("Откройте разговор из приложения на телефоне.")
+    throw Error("Откройте заседание из приложения на телефоне.")
   }
   const local = "http://127.0.0.1:" + port
   const headers = { Authorization: "Bearer " + key, "Content-Type": "application/json" }

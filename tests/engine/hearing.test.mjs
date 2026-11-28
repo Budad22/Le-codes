@@ -1,0 +1,68 @@
+import assert from "node:assert/strict"
+import { test } from "node:test"
+import { analyzeHearing, hearingInput } from "../../engine/hearing/analysis.mjs"
+import { hearingInference, meetingServer } from "../../engine/remote/meeting-server.mjs"
+import { questionsForReview } from "./local-model/web/meeting-questions.mjs"
+
+const turns = [
+  { id: 10, speakerId: "Председательствующий", role: "судья", text: "Объявляю перерыв." },
+  { id: 20, speakerId: "Первая сторона", role: "истец", text: "Прошу вызвать свидетеля." },
+  { id: 30, speakerId: "Вторая сторона", role: "ответчик", text: "Ходатайство нужно удовлетворить." },
+  { id: 40, speakerId: "Допрошенный гражданин", role: "свидетель", text: "Ключи передали в 10:00.", startMs: 3000 },
+  { id: 50, speakerId: "Допрошенный гражданин", role: "свидетель", text: "Ключи передали после обеда.", startMs: 5000 },
+]
+
+test("one hearing recap and a question to a single person with two separate cited turns", async () => {
+  const report = await analyzeHearing({ turns }, async (messages, task) => {
+    assert.doesNotMatch(messages[1].content, /Допрошенный гражданин/u)
+    assert.match(messages[1].content, /"speaker":"Говорящий 4","role":"свидетель"/u)
+    if (task === "summary") return { summary: [
+      { kind: "ходатайство", turnIds: [20], text: "Истец просил вызвать свидетеля." },
+      { kind: "решение суда", turnIds: [30], text: "Суд удовлетворил ходатайство." },
+      { kind: "ход заседания", turnIds: [10], text: "Судья объявил перерыв." },
+      { kind: "показания", turnIds: [40], text: "Ключи передали в 11:00." },
+    ] }
+    return { disagreements: [
+      { turnIds: [50, 40], askTurnIds: [50, 40], question: "В какое время передали ключи?" },
+      { turnIds: [40, 50], askTurnIds: [20], question: "В какое время передали ключи?" },
+      { turnIds: [40, 50], askTurnIds: [40], question: "В 23:00?" },
+      { turnIds: [40, 40], askTurnIds: [40], question: "В какое время передали ключи?" },
+    ] }
+  })
+  assert.deepEqual(report.summary.map(item => item.turnIds), [[10], [20]])
+  assert.equal(report.rejected, 5)
+  assert.deepEqual(report.disagreements, [{ turnIds: [40, 50], askTurnIds: [50], question: "В какое время передали ключи?" }])
+  const review = questionsForReview(turns, { ...report, revision: 3 })
+  assert.deepEqual(review.questions[0].addressees, [turns[3].speakerId])
+  assert.deepEqual(review.questions[0].evidence.map(turn => turn.startMs), [3000, 5000])
+  assert.equal(review.questions[0].closed, false)
+})
+
+test("hearing input rejects duplicate turn IDs and unknown requested tasks", () => {
+  assert.throws(() => hearingInput({ turns: [turns[0], turns[0]] }), /номера/u)
+  assert.throws(() => hearingInput({ turns, tasks: ["question"] }), /summary/u)
+})
+
+test("the hearing HTTP route uses the requested model and keeps the original evidence IDs", async t => {
+  const inferHearing = hearingInference({ summaryUpstream: "http://127.0.0.1:18080",
+    disagreementUpstream: "http://127.0.0.1:18081", adapterIds: { disagreements: 1 },
+    fetchImpl: async (url, request) => {
+      assert.equal(url.href, "http://127.0.0.1:18081/v1/chat/completions")
+      assert.deepEqual(JSON.parse(request.body).lora, [{ id: 1, scale: 1 }])
+      return Response.json({ choices: [{ finish_reason: "stop", message: { content: JSON.stringify({
+        disagreements: [{ turnIds: [40, 50], askTurnIds: [50], question: "О какой передаче ключей вы говорите?" }],
+      }) } }] })
+    },
+  })
+  const token = "test-token-".repeat(5)
+  const server = meetingServer({ token, inferHearing })
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve))
+  t.after(() => server.close())
+  const endpoint = `http://127.0.0.1:${server.address().port}/v1/hearing/analysis`
+  const response = await fetch(endpoint, { method: "POST", headers: { "Content-Type": "application/json",
+    Authorization: "Bearer " + token }, body: JSON.stringify({ turns, tasks: ["disagreements"] }) })
+  assert.equal(response.status, 200)
+  assert.deepEqual(await response.json(), { summary: [], rejected: 0, disagreements: [
+    { turnIds: [40, 50], askTurnIds: [50], question: "О какой передаче ключей вы говорите?" },
+  ] })
+})

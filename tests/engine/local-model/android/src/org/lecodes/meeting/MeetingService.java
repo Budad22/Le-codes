@@ -43,7 +43,7 @@ public final class MeetingService extends Service {
         PendingIntent stop = PendingIntent.getService(this, 1, new Intent(this, MeetingService.class).setAction("stop"),
             PendingIntent.FLAG_IMMUTABLE);
         startForeground(1, new Notification.Builder(this, channel)
-            .setContentTitle("Диктофон для двоих").setContentText("Диктофон работает на телефоне")
+            .setContentTitle("Диктофон заседания").setContentText("Диктофон работает на телефоне")
             .setSmallIcon(android.R.drawable.ic_btn_speak_now).setContentIntent(open)
             .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Завершить", stop).setOngoing(true).build());
         status = "Открываю файлы модели…";
