@@ -4,10 +4,12 @@ import { localSpeech, localSpeechAvailable } from "../meeting/local-speech"
 import { contestTranscribe } from "../meeting/contest-asr"
 import { readTranscriptionConnection, serverTranscriber } from "../meeting/transcription"
 import type { TranscriptionConnection } from "../meeting/transcription"
-import { readAudioAttachment, setAudioAttachment } from "../meeting/audio-attachments"
+import { audioAccept, readTranscriptInput, setTranscriptInput } from "../meeting/audio-attachments"
 import { dialogueFromAudio } from "../meeting/dialogue"
 import type { Message } from "../meeting/dialogue"
 import { openTranscriptionSettings } from "./transcription-settings"
+import { audioFiles } from "./audio-files"
+import { smallButton } from "./dialogue"
 
 const devSpeechApproved = signal(false)
 const preferServer = signal(false)
@@ -20,7 +22,7 @@ const transcriptionErrors: Record<string, string> = {
   audio_too_large_contest: "Для записи больше 10 МБ выберите сжатую копию в OGG или MP3.",
   transcription_timeout: "Сервер не успел расшифровать запись. Попробуйте ещё раз.",
   download_failed: "Не удалось получить аудио с LeCodes. Нажмите «Расшифровать», чтобы повторить.",
-  contest_unavailable: "Расшифровка команды пока недоступна. Файл остался прикреплён.",
+  contest_unavailable: "Расшифровка команды пока недоступна. Можно повторить позже.",
   audio_too_large_dev: "Для теста выберите файл до 10 МБ.",
   model_missing: "На компьютере ещё не подготовлены файлы модели.",
   engine_unavailable: "Не удалось открыть движок. Проверьте подключение к LeCodes Dev.",
@@ -40,8 +42,9 @@ function message(cause: unknown) {
 
 export function audioInput(
   meetingId: string,
-  savedAudioName: () => string | undefined,
-  onAttach: (name?: string) => void,
+  ensureMeeting: () => boolean,
+  legacyName: () => string | undefined,
+  removeLegacy: () => void,
   onDictated: (turns: readonly Turn[]) => void,
   openDraft: () => void,
   localTranscribe?: TranscribeAudioFile,
@@ -51,9 +54,11 @@ export function audioInput(
   const dictation = mobile && SpeechRecognizer.supported
   const state = signal<"idle" | "starting" | "recording" | "busy" | "dictating" | "finishing">("idle")
   const status = signal("")
-  const existing = readAudioAttachment(meetingId)
+  const tab = signal<"transcript" | "files">("transcript")
+  const attachments = audioFiles(meetingId, ensureMeeting, legacyName, removeLegacy)
+  const existing = readTranscriptInput(meetingId)
   const audio = signal<File | null>(existing?.file ?? null)
-  const transcribed = signal(existing?.transcribed ?? false)
+  const transcribed = signal(false)
   const draft = signal<Message[]>(existing?.draft ?? [])
   const playing = signal(false)
   let player: AudioPlayer | undefined
@@ -83,19 +88,22 @@ export function audioInput(
     state.value = "idle"
     status.value = ""
     stopPlayback()
+    attachments.stop()
   }
 
-  function attach(file?: File) {
-    audio.value = file ?? null
+  function selectInput(file: File) {
+    audio.value = file
     transcribed.value = false
     draft.value = []
-    setAudioAttachment(meetingId, file ? { file, transcribed: false } : undefined)
-    onAttach(file?.name)
+    setTranscriptInput(meetingId, { file })
   }
 
-  function disconnectAttachment() {
-    cancel()
-    attach()
+  function chooseTab(next: "transcript" | "files") {
+    if (state.value !== "idle" || attachments.busy() || tab.value === next) return
+    stopPlayback()
+    attachments.stop()
+    tab.value = next
+    if (next === "files") void attachments.refresh()
   }
 
   function settings() {
@@ -110,7 +118,7 @@ export function audioInput(
     const file = audio.value
     if (!file || transcribed.value) return
     draft.value = next
-    setAudioAttachment(meetingId, { file, transcribed: false, draft: next })
+    setTranscriptInput(meetingId, { file, draft: next })
   }
 
   function applyDraft(save: (messages: readonly Message[]) => boolean) {
@@ -118,8 +126,9 @@ export function audioInput(
     if (!file || !draft.value.length || !save(draft.value)) return false
     transcribed.value = true
     draft.value = []
+    audio.value = null
     status.value = ""
-    setAudioAttachment(meetingId, { file, transcribed: true })
+    setTranscriptInput(meetingId)
     return true
   }
 
@@ -128,7 +137,7 @@ export function audioInput(
     const transcribe = localTranscribe ?? (server && useServer() ? serverTranscriber(server)
       : devSpeech() ? engine.transcribe : contestTranscribe)
     if (!transcribe) {
-      status.value = "Файл прикреплён. Расшифровку можно подключить в меню «Ещё»."
+      status.value = "Подключите расшифровку в меню «Ещё»."
       return
     }
     status.value = "Распознаём запись…"
@@ -203,7 +212,7 @@ export function audioInput(
         status.value = "Запись пустая. Попробуйте ещё раз."
         return
       }
-      attach(result.file)
+      selectInput(result.file)
       status.value = "Запись готова."
       await prepareTranscript(result.file, operation)
     } catch (cause) {
@@ -223,13 +232,13 @@ export function audioInput(
     state.value = "busy"
     status.value = ""
     try {
-      const picked = await openFilePicker({ accept: "audio/*,.wav,.mp3,.m4a,.ogg,.webm,.flac,.aac" })
+      const picked = await openFilePicker({ accept: audioAccept })
       if (operation !== version || !picked) return
       if (picked.size <= 0) {
         status.value = "Аудиофайл пуст."
         return
       }
-      attach(picked)
+      selectInput(picked)
       status.value = "Аудиофайл выбран."
       await prepareTranscript(picked, operation)
     } catch {
@@ -335,7 +344,7 @@ export function audioInput(
     speech?.stop()
   }
 
-  const createView = () => UIColumn(
+  const transcriptView = () => UIColumn(
     sectionTitle("Диктофон"),
     engine.mount(),
     UIColumn(() => {
@@ -369,22 +378,35 @@ export function audioInput(
         case "finishing": return [demoRow("Отмена", cancel)]
         case "idle": return [
           canRecord ? action("Записать", () => { void start() }).named("start-recording") : null,
+          dictation ? demoRow("Диктовать", () => { void dictate() }).named("start-dictation") : null,
           demoRow(file ? "Заменить аудиофайл" : "Выбрать аудиофайл", () => { void pickFile() }).named("import-audio"),
-          file ? caption(file.name) : savedAudioName() ? caption("Снова выберите «" + savedAudioName() + "», чтобы открыть запись.") : null,
+          file ? caption(file.name) : null,
           file ? demoRow(playing.value ? "Остановить" : "Прослушать", () => play(file)) : null,
           draft.value.length ? action("Открыть черновик", openDraft).named("open-transcript-draft")
             : file && !transcribed.value
               ? demoRow("Расшифровать", () => { void analyzeAudio() }).named("retry-transcription") : null,
-          file && transcribed.value ? caption("Текст добавлен к репликам.") : null,
-          file || savedAudioName() ? demoRow("Открепить аудиофайл", disconnectAttachment).named("discard-draft-audio") : null,
+          transcribed.value ? caption("Текст добавлен к репликам.") : null,
         ]
       }
     }),
     UIColumn(() => status.value ? [caption(status.value)] : []),
   ).style({ gap: 8, p: 14, borderRadius: 13, border: "1px solid " + ink.border, bgColor: ink.lavender })
 
+  const createView = () => UIColumn(
+    UIRow(
+      smallButton("Расшифровки", () => chooseTab("transcript"), () => tab.value === "transcript")
+        .style({ flexGrow: 1 }).named("audio-transcriptions-tab"),
+      smallButton("Файлы", () => chooseTab("files"), () => tab.value === "files")
+        .style({ flexGrow: 1 }).named("audio-files-tab"),
+    ).style({ gap: 6 }),
+    transcriptView().style({ display: () => tab.value === "transcript" ? "flex" : "none" }),
+    attachments.createView().style({ display: () => tab.value === "files" ? "flex" : "none" }),
+  ).style({ gap: 10 })
+
   return {
-    createView, settings, usesServer: useServer, close: cancel, suspend: cancel,
+    createView, settings, usesServer: useServer,
+    close: (saved: boolean) => { cancel(); if (!saved) setTranscriptInput(meetingId) },
+    suspend: () => { cancel(); tab.value = "transcript" },
     draft: () => draft.value, updateDraft, applyDraft,
     resume: () => {
       if (!resumePending || !useServer()) return
@@ -392,8 +414,9 @@ export function audioInput(
       void analyzeAudio()
     },
     leave: () => {
-      if (state.value !== "idle") return false
+      if (state.value !== "idle" || attachments.busy()) return false
       stopPlayback()
+      attachments.stop()
       return true
     },
     canDictate: dictation,

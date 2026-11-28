@@ -1,10 +1,10 @@
 import { protocolScreen } from "./protocol"
 import { openHearingServerSettings } from "./analysis-settings"
 import { modelRecapVersion } from "../meeting/recap"
-import { setAudioAttachment } from "../meeting/audio-attachments"
+import { removeMeetingAudio } from "../meeting/audio-attachments"
 import { loadHistory, persistHistory } from "../meeting/history"
 import type { Entry, Journal } from "../meeting/history"
-import { dialogueForReview, isOpenQuestion } from "../meeting/dialogue"
+import { dialogueForReview, isOpenQuestion, removeDialogueMessages } from "../meeting/dialogue"
 import { analyzeHearingLocally, hearingSummaryVersion, reconcileReviewQuestions } from "../meeting/hearing-review"
 import type { Question } from "../meeting/dialogue"
 import { meetingTabs, messageSelection, openAnswer, questionCard, questionFilter, smallButton, timeline } from "./dialogue"
@@ -48,7 +48,9 @@ function update(next: Journal) {
     throw new Error("Не удалось сохранить изменения. Попробуйте ещё раз.")
   }
   const ids = new Set(next.entries.map(entry => entry.id))
-  for (const entry of journal.value.entries) if (!ids.has(entry.id)) setAudioAttachment(entry.id)
+  for (const entry of journal.value.entries) {
+    if (!ids.has(entry.id)) void removeMeetingAudio(entry.id).catch(() => toast("Не удалось очистить аудиофайлы."))
+  }
   journal.value = next
 }
 
@@ -186,7 +188,13 @@ function showEntry(entry: Entry, edit: EditMeeting, startAt?: Question) {
     let sequence = item.questions.length + 1
     while (item.questions.some(question => question.id === "linked-" + sequence)) sequence++
     saveMeeting({ ...item, questions: [...item.questions, { id: "linked-" + sequence, text, turnIds }] })
-  }, undefined, fontSize)
+  }, undefined, fontSize, ids => {
+    const item = current.value
+    const next = removeDialogueMessages(item.messages, item.questions, ids)
+    try { saveMeeting({ ...item, ...next, summary: "", summaryVersion: undefined, revision: (item.revision ?? 1) + 1 }) }
+    catch { return false }
+    return true
+  })
   const answer = (question: Question) => editAnswer(entry.id, question)
   const more = signal(false)
   const chat = timeline(() => current.value, { startAt, selection, editQuestion: answer })
@@ -226,7 +234,7 @@ function showEntry(entry: Entry, edit: EditMeeting, startAt?: Question) {
     }))
   }
 
-  const toolbarButton = { flexGrow: 1, px: 7 } as const
+  const toolbarButton = { flexGrow: 1, flexShrink: 0, px: 4 } as const
   return frame(UIColumn(
     UIRow(
       UIColumn(
@@ -270,7 +278,7 @@ function showEntry(entry: Entry, edit: EditMeeting, startAt?: Question) {
         .style(toolbarButton).named("saved-protocol"),
       smallButton("Ещё", () => { more.value = !more.value }, () => more.value, fontSize)
         .style(toolbarButton).named("saved-meeting-more"),
-    ).style({ px: 12, pt: 7, pb: "comfort-bottom", gap: 6,
+    ).style({ px: 8, pt: 7, pb: "comfort-bottom", gap: 4,
       display: () => selection.isActive() || tabs.visible() ? "none" : "flex",
       borderTop: "1px solid " + ink.border }),
   ).style({ flexGrow: 1, flexShrink: 1 }), back, startAt ? "К вопросам" : "Назад")

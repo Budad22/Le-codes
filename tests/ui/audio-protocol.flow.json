@@ -26,6 +26,13 @@
             "text": "Нужно сверить время по оригиналу акта.",
             "startMs": 10000,
             "endMs": 13200
+          },
+          {
+            "id": "recorded-3",
+            "speakerId": "speaker-1",
+            "text": "Эту лишнюю реплику удалим.",
+            "startMs": 13700,
+            "endMs": 15000
           }
         ]
       }
@@ -56,24 +63,6 @@
         "text": "document-review.mp3"
       },
       "tap": "import-audio"
-    },
-    {
-      "tap": "audio-to-turns"
-    },
-    {
-      "tap": "screen-back"
-    },
-    {
-      "tap": "unfiled-folder"
-    },
-    {
-      "tap": "folder-entry"
-    },
-    {
-      "expect": {
-        "text": "document-review.mp3"
-      },
-      "tap": "saved-audio"
     },
     {
       "tap": "audio-to-turns"
@@ -120,7 +109,12 @@
     { "tap": "open-audio-input", "expect": { "text": "Открыть черновик" } },
     { "pick": "../fixtures/audio/witness-motion.mp3", "tap": "import-audio",
       "expect": { "text": "Подрядчик подписал акт в 18:40.", "notText": "Эту правку нужно отбросить." }, "timeout": 10000 },
+    { "tap": "message-draft-3" },
+    { "tap": "delete-draft-message" },
+    { "tap": "confirm-delete-messages", "expect": { "text": "Черновик расшифровки", "notText": "Эту лишнюю реплику удалим." } },
     { "tap": "message-draft-2", "expect": { "text": "Правка реплики" } },
+    { "tap": "delete-draft-message", "expect": { "text": "Удалить реплику?" } },
+    { "tap": "cancel-delete-messages", "expect": { "text": "Правка реплики" } },
     { "tap": "draft-speaker-1" },
     { "tap": "save-draft-message" },
     { "tap": "message-draft-0", "expect": { "text": "Правка реплики" } },
@@ -165,9 +159,9 @@
     },
     {
       "expect": {
-        "text": "Без папки"
+        "text": "Заседание от"
       },
-      "tap": "screen-back"
+      "tap": "unfiled-folder"
     },
     {
       "tap": "folder-entry"

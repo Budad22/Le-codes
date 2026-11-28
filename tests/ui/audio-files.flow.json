@@ -1,0 +1,19 @@
+{
+  "name": "Attach and detach audio without creating a transcription",
+  "steps": [
+    { "tap": "new-meeting" },
+    { "tap": "open-audio-input", "expect": { "text": "Расшифровки", "notText": "Снова выберите" } },
+    { "tap": "audio-files-tab", "expect": { "text": "Прикрепить файлы", "notText": "Диктофон" } },
+    { "tap": "attach-audio-files", "pick": ["../fixtures/audio/document-review.mp3", "../fixtures/audio/witness-motion.mp3"],
+      "expect": { "text": "document-review.mp3", "notText": "Распознаём запись" } },
+    { "expect": { "text": "witness-motion.mp3" } },
+    { "tap": "audio-transcriptions-tab", "expect": { "text": "Выбрать аудиофайл", "notText": "document-review.mp3" } },
+    { "tap": "audio-to-turns" },
+    { "tap": "screen-back" },
+    { "tap": "unfiled-folder" },
+    { "tap": "folder-entry" },
+    { "tap": "saved-audio", "expect": { "text": "Диктофон", "notText": "Снова выберите" } },
+    { "tap": "audio-files-tab", "expect": { "text": "document-review.mp3" } },
+    { "tap": "detach-audio-0", "expect": { "text": "witness-motion.mp3", "notText": "document-review.mp3" } }
+  ]
+}

@@ -1,0 +1,96 @@
+import { attachAudioFile, audioAccept, audioFileSource, detachAudioFile, listAudioFiles } from "../meeting/audio-attachments"
+import type { AttachedAudio } from "../meeting/audio-attachments"
+import { smallButton } from "./dialogue"
+import { action, caption, ink, sectionTitle } from "./notebook"
+
+export function audioFiles(meetingId: string, ensureMeeting: () => boolean,
+  legacyName: () => string | undefined, removeLegacy: () => void) {
+  const attachments = signal<AttachedAudio[]>([])
+  const busy = signal(false)
+  const error = signal("")
+  const playing = signal("")
+  let player: AudioPlayer | undefined
+
+  async function refresh() {
+    try { attachments.value = await listAudioFiles(meetingId) }
+    catch { error.value = "Не удалось открыть список файлов." }
+  }
+
+  async function pick() {
+    if (busy.value) return
+    busy.value = true
+    error.value = ""
+    try {
+      const picked = await openFilePicker({ accept: audioAccept, multiple: true })
+      if (!picked.length) return
+      const usable = picked.filter(file => file.size > 0)
+      if (usable.length !== picked.length) error.value = "Пустые файлы пропущены."
+      if (!usable.length) return
+      if (!ensureMeeting()) throw new Error("save_failed")
+      for (const file of usable) {
+        try {
+          const attachment = await attachAudioFile(meetingId, file)
+          attachments.value = [...attachments.value, attachment]
+        } catch { error.value = "Не удалось прикрепить «" + file.name + "»." }
+      }
+    } catch { error.value = "Не удалось прикрепить файлы." }
+    finally { busy.value = false }
+  }
+
+  function stop() {
+    player?.stop()
+    player = undefined
+    playing.value = ""
+  }
+
+  function play(attachment: AttachedAudio) {
+    const same = playing.value === attachment.key
+    stop()
+    if (same) return
+    try {
+      const current = new AudioPlayer(audioFileSource(meetingId, attachment))
+      current.addEventListener("completed", () => { if (player === current) stop() })
+      player = current
+      current.play()
+      playing.value = attachment.key
+    } catch {
+      stop()
+      error.value = "Не удалось воспроизвести файл."
+    }
+  }
+
+  async function detach(attachment: AttachedAudio) {
+    if (busy.value) return
+    busy.value = true
+    error.value = ""
+    if (playing.value === attachment.key) stop()
+    try {
+      await detachAudioFile(meetingId, attachment)
+      attachments.value = attachments.value.filter(item => item.key !== attachment.key)
+    } catch { error.value = "Не удалось открепить файл." }
+    finally { busy.value = false }
+  }
+
+  const createView = () => UIColumn(
+    action("Прикрепить файлы", () => { void pick() }).named("attach-audio-files"),
+    caption(files.supported ? "Файлы хранятся на устройстве." : "Файлы доступны до закрытия приложения."),
+    UIColumn(() => attachments.value.map((item, index) => UIColumn(
+      sectionTitle(item.name),
+      UIRow(
+        smallButton(() => playing.value === item.key ? "Остановить" : "Слушать", () => play(item))
+          .named("play-attached-" + index),
+        smallButton("Открепить", () => { void detach(item) }).named("detach-audio-" + index),
+      ).style({ gap: 6 }),
+    ).style({ p: 10, gap: 4, borderRadius: 10, bgColor: ink.surface }))).style({ gap: 6 }),
+    UIColumn(() => {
+      const old = legacyName()
+      return old ? [
+        caption("Копия файла «" + old + "» недоступна."),
+        smallButton("Убрать", removeLegacy).style({ alignSelf: "flex-start" }).named("forget-legacy-audio"),
+      ] : []
+    }),
+    UIColumn(() => error.value ? [caption(error.value)] : []),
+  ).style({ gap: 9, p: 14, borderRadius: 13, border: "1px solid " + ink.border, bgColor: ink.lavender })
+
+  return { createView, refresh, stop, busy: () => busy.value }
+}

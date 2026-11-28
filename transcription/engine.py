@@ -5,6 +5,7 @@ from itertools import pairwise
 from pathlib import Path
 from typing import BinaryIO
 import os
+import re
 
 import av
 import numpy as np
@@ -37,6 +38,12 @@ class Voice:
     start: float
     end: float
     speaker: int
+
+
+@dataclass(frozen=True)
+class VoiceProfile:
+    embedding: np.ndarray
+    pitch: tuple[float, float] | None
 
 
 def read_audio(source: BinaryIO) -> np.ndarray:
@@ -291,6 +298,75 @@ def original_voices(detected, mapping) -> list[Voice]:
     return sorted(result, key=lambda voice: voice.start)
 
 
+def speaker_embedding(samples: np.ndarray, extractor) -> np.ndarray:
+    stream = extractor.create_stream()
+    stream.accept_waveform(SAMPLE_RATE, samples)
+    stream.input_finished()
+    vector = np.asarray(extractor.compute(stream), dtype=np.float32)
+    norm = np.linalg.norm(vector)
+    return vector / norm if norm > 0 else vector
+
+
+def pitch_band(samples: np.ndarray) -> tuple[float, float] | None:
+    frame = SAMPLE_RATE // 20
+    step = max(SAMPLE_RATE // 50, len(samples) // 96)
+    voiced = []
+    for start in range(0, len(samples) - frame, step):
+        signal = samples[start:start + frame] - samples[start:start + frame].mean()
+        if signal.std() < 0.001:
+            continue
+        ac = np.correlate(signal, signal, "full")[frame - 1:]
+        ac /= ac[0]
+        peaks = np.flatnonzero((ac[49:321] > ac[48:320]) & (ac[49:321] >= ac[50:322])) + 49
+        if not len(peaks) or ac[peaks].max() < 0.36:
+            continue
+        lag = peaks[ac[peaks] >= 0.9 * ac[peaks].max()][0]
+        voiced.append(SAMPLE_RATE / lag)
+    if len(voiced) < 4:
+        return None
+    low, high = np.percentile(voiced, [25, 75])
+    return float(low), float(high)
+
+
+def compatible_pitch(first: VoiceProfile, second: VoiceProfile) -> bool:
+    if first.pitch is None or second.pitch is None:
+        return False
+    return first.pitch[0] <= 1.1 * second.pitch[1] and second.pitch[0] <= 1.1 * first.pitch[1]
+
+
+def review_voice_boundaries(turns: list[dict], profile) -> list[dict]:
+    reviewed = turns.copy()
+    for index in range(1, len(turns)):
+        previous, current = reviewed[index - 1], turns[index]
+        speaker = previous.get("speakerId")
+        if speaker is None or current.get("speakerId") in (None, speaker):
+            continue
+        gap = current["startMs"] - previous["endMs"]
+        follows_date = (gap <= 380 and re.search(r"\b(?:от|до|за|по)\s*$", previous["text"], re.I)
+                        and re.match(r"^[«\s]*\d{1,4}\b", current["text"]))
+        following = turns[index + 1] if index + 1 < len(turns) else None
+        follows_question = (
+            following and following.get("speakerId") == current["speakerId"] and gap <= 1400
+            and following["startMs"] - current["endMs"] <= 1300 and current["text"].endswith("?")
+            and re.match(r"^(?:а\s+)?(?:есть\s+ли\s+)?ещ[её]\b", current["text"], re.I)
+        )
+        if not (follows_date or follows_question):
+            continue
+        before, now = profile(index - 1), profile(index)
+        if before is None or now is None or not compatible_pitch(before, now):
+            continue
+        similarity = before.embedding @ now.embedding
+        # A date can finish a phrase without a pause. A rising follow-up question
+        # needs contrast with the voice that answers it before changing its label.
+        if follows_date and similarity >= 0.5:
+            reviewed[index] = {**current, "speakerId": speaker}
+        elif follows_question and similarity >= 0.3:
+            answer = profile(index + 1)
+            if answer is not None and similarity - now.embedding @ answer.embedding >= 0.24:
+                reviewed[index] = {**current, "speakerId": speaker}
+    return reviewed
+
+
 def separated_speech(samples: np.ndarray, extractor) -> list[Voice]:
     """Recover clear speaker splits when the diarizer has reported one voice."""
     options = VadOptions(threshold=0.35, min_silence_duration_ms=240, speech_pad_ms=50)
@@ -303,12 +379,7 @@ def separated_speech(samples: np.ndarray, extractor) -> list[Voice]:
         first, last = regions[index]
         length = min(last - first, 6 * SAMPLE_RATE)
         start = (first + last - length) // 2
-        stream = extractor.create_stream()
-        stream.accept_waveform(SAMPLE_RATE, samples[start:start + length])
-        stream.input_finished()
-        vector = np.asarray(extractor.compute(stream), dtype=np.float32)
-        norm = np.linalg.norm(vector)
-        return vector / norm if norm > 0 else vector
+        return speaker_embedding(samples[start:start + length], extractor)
 
     # Sample across the recording first so a long monologue need not embed every phrase.
     indices = np.linspace(0, len(regions) - 1, min(48, len(regions)), dtype=int)
@@ -418,11 +489,7 @@ class Transcriber:
                     words.append(Word(segment.start + offset, segment.end + offset, segment.text))
         return words
 
-    def transcribe(self, source: BinaryIO) -> list[dict]:
-        samples = read_audio(source)
-        words = self.recognize(samples)
-        if not words:
-            return []
+    def diarized_dialogue(self, samples: np.ndarray, words: list[Word]) -> list[dict]:
         compacted, mapping = compact_for_diarization(samples, words)
         detected = self.diarizer.process(compacted).sort_by_start_time()
         voices = original_voices(detected, mapping)
@@ -445,3 +512,28 @@ class Transcriber:
                 return turns
             alternatives.append(alternative)
         return alternatives[0] if speaker_pattern(alternatives[0]) == speaker_pattern(alternatives[1]) else turns
+
+    def transcribe(self, source: BinaryIO) -> list[dict]:
+        samples = read_audio(source)
+        words = self.recognize(samples)
+        if not words:
+            return []
+        turns = self.diarized_dialogue(samples, words)
+
+        profiles = {}
+
+        def profile(index):
+            if index not in profiles:
+                turn = turns[index]
+                begin = max(0, round(turn["startMs"] * SAMPLE_RATE / 1000))
+                end = min(len(samples), round(turn["endMs"] * SAMPLE_RATE / 1000))
+                length = min(end - begin, 8 * SAMPLE_RATE)
+                if length < 0.65 * SAMPLE_RATE:
+                    profiles[index] = None
+                else:
+                    first = (begin + end - length) // 2
+                    clip = samples[first:first + length]
+                    profiles[index] = VoiceProfile(speaker_embedding(clip, self.embeddings), pitch_band(clip))
+            return profiles[index]
+
+        return review_voice_boundaries(turns, profile)

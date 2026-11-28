@@ -25,6 +25,19 @@ export const isOpenQuestion = (question: Question) =>
 
 export const questionAnswer = (question: Question) => question.answer ?? question.agreement?.answer ?? ""
 
+export function removeDialogueMessages(messages: Message[], questions: Question[], ids: readonly string[]) {
+  const removed = new Set(ids)
+  return {
+    messages: messages.filter(message => !removed.has(message.id)),
+    questions: questions.flatMap(question => {
+      const turnIds = question.turnIds.filter(id => !removed.has(id))
+      if (turnIds.length === question.turnIds.length) return [question]
+      if (!turnIds.length || (question.suggested && !questionAnswer(question) && !question.note)) return []
+      return [{ ...question, turnIds }]
+    }),
+  }
+}
+
 export function dialogueForReview(messages: readonly Message[]): Turn[] {
   return messages.map(({ speaker, ...turn }) => ({ ...turn, speakerId: speaker === null ? undefined : String(speaker) }))
 }

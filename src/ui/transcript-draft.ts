@@ -1,5 +1,5 @@
 import type { Message } from "../meeting/dialogue"
-import { smallButton, speakerName, timeline } from "./dialogue"
+import { confirmMessageDeletion, smallButton, speakerName, timeline } from "./dialogue"
 import { action, caption, field, frame, heading, ink, page } from "./notebook"
 
 export function transcriptDraft(
@@ -33,6 +33,14 @@ export function transcriptDraft(
         text.blur()
         Router.pop()
       }).named("save-draft-message"),
+      smallButton("Удалить реплику", () => {
+        text.blur()
+        confirmMessageDeletion(1, () => {
+          update(read().filter(item => item.id !== message.id))
+          error.value = ""
+          return true
+        }, () => Router.pop())
+      }).named("delete-draft-message"),
     ], () => Router.pop()))
   }
 
@@ -40,14 +48,16 @@ export function transcriptDraft(
   return frame(UIColumn(
     UIColumn(
       heading("Черновик расшифровки", 30),
-      caption("Нажмите на реплику, чтобы исправить текст или автора."),
+      UIColumn(() => [caption(read().length
+        ? "Нажмите на реплику, чтобы исправить или удалить её."
+        : "Реплик нет.")]),
     ).style({ px: 16, pt: 16, pb: 10, gap: 5 }),
     chat.node,
     UIColumn(
       UIColumn(() => error.value ? [caption(error.value)] : []),
       action("Применить", () => {
         if (!apply()) error.value = "Не удалось сохранить. Попробуйте ещё раз."
-      }).named("apply-transcript-draft"),
+      }).style({ display: () => read().length ? "flex" : "none" }).named("apply-transcript-draft"),
     ).style({ px: 16, pt: 8, pb: "comfort-bottom", gap: 4, borderTop: "1px solid " + ink.border }),
   ).style({ flexGrow: 1, flexShrink: 1 }), back, "К аудио")
 }

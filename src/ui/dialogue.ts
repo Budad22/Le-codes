@@ -7,7 +7,7 @@ export const speakerName = (speaker: Speaker | null, names?: [string, string]) =
 
 export function smallButton(label: string | (() => string), click: () => void, active?: () => boolean,
   fontSize = 14) {
-  return UIButton(UIText(label).style({ fontSize, fontWeight: 600,
+  return UIButton(UIText(label).style({ fontSize, fontWeight: 600, textWrap: "nowrap",
     color: active ? () => active() ? ink.accent : ink.text : ink.text }))
     .style({
       minHeight: 44, minWidth: 44, px: 10, py: 4, borderRadius: 10,
@@ -133,6 +133,7 @@ export function messageSelection(
   read: () => Message[], addQuestion: (text: string, turnIds: string[]) => void,
   onStart?: () => void,
   buttonFontSize = 14,
+  remove?: (ids: string[]) => boolean,
 ) {
   const active = signal(false)
   const selected = signal<ReadonlySet<string>>(new Set())
@@ -155,8 +156,9 @@ export function messageSelection(
     }
     if (id && !has(id)) toggle(id)
   }
+  const selectedIds = () => read().filter(item => has(item.id)).map(item => item.id)
   function openQuestion() {
-    const ids = read().filter(item => has(item.id)).map(item => item.id)
+    const ids = selectedIds()
     if (!ids.length) return
     const question = field("Вопрос", "Что уточнить?", true)
     const error = signal("")
@@ -177,20 +179,44 @@ export function messageSelection(
       UIColumn(() => error.value ? [caption(error.value)] : []),
     ], () => Router.pop()))
   }
+  function openRemoval() {
+    const ids = selectedIds()
+    if (!ids.length || !remove) return
+    confirmMessageDeletion(ids.length, () => remove(ids), clear)
+  }
 
   return {
     isActive, has, toggle, clear, start,
     button: smallButton("Выбрать", () => start(), undefined, buttonFontSize).named("select-messages")
       .style({ display: () => !active.value && read().length ? "flex" : "none" }),
     toolbar: UIRow(
-      smallButton("Отмена", clear).named("cancel-selection"),
+      smallButton("Отмена", clear, undefined, 13).style({ px: 5 }).named("cancel-selection"),
       UIText(() => selected.value.size ? "Выбрано: " + selected.value.size : "Выберите реплики")
         .style({ fontSize: 13, color: ink.textMuted, flexGrow: 1, flexBasis: 0 }),
-      smallButton("Вопрос", openQuestion, () => selected.value.size > 0)
-        .style({ display: () => selected.value.size > 0 ? "flex" : "none" }).named("question-from-selection"),
-    ).style({ display: () => active.value ? "flex" : "none", px: 12, py: 4,
-      gap: 6, alignItems: "center", borderBottom: "1px solid " + ink.border }),
+      smallButton("Вопрос", openQuestion, () => selected.value.size > 0, 13)
+        .style({ px: 5, display: () => selected.value.size > 0 ? "flex" : "none" }).named("question-from-selection"),
+      remove ? smallButton("Удалить", openRemoval, undefined, 13)
+        .style({ px: 5, color: ink.danger, display: () => selected.value.size > 0 ? "flex" : "none" })
+        .named("delete-selected-messages") : null,
+    ).style({ display: () => active.value ? "flex" : "none", px: 8, py: 4,
+      gap: 4, alignItems: "center", borderBottom: "1px solid " + ink.border }),
   }
+}
+
+export function confirmMessageDeletion(count: number, remove: () => boolean, after?: () => void) {
+  const error = signal(false)
+  const back = () => Router.pop()
+  Router.push(page([
+    heading(count === 1 ? "Удалить реплику?" : "Удалить выбранное?", 31),
+    count > 1 ? caption("Реплик: " + count) : null,
+    action("Удалить", () => {
+      if (!remove()) { error.value = true; return }
+      back()
+      after?.()
+    }).style({ bgColor: ink.danger }).named("confirm-delete-messages"),
+    smallButton("Отмена", back).named("cancel-delete-messages"),
+    UIColumn(() => error.value ? [caption("Не удалось удалить.")] : []),
+  ], back))
 }
 
 type Row =

@@ -2,14 +2,14 @@ import { analyzeExample, examples } from "./src/meeting/examples"
 import { analyzeHearingLocally, hearingSummaryVersion, reconcileReviewQuestions } from "./src/meeting/hearing-review"
 import { protocolScreen } from "./src/ui/protocol"
 import { modelRecapVersion } from "./src/meeting/recap"
-import { dialogueForReview, dialogueFromAudio } from "./src/meeting/dialogue"
+import { dialogueForReview, dialogueFromAudio, removeDialogueMessages } from "./src/meeting/dialogue"
 import type { Message, Question, Speaker } from "./src/meeting/dialogue"
 import type { Analysis, MeetingProcessing } from "./src/contracts/meeting-engine"
 import type { Entry } from "./src/meeting/history"
 import { audioInput } from "./src/ui/audio-input"
 import { openHearingServerSettings } from "./src/ui/analysis-settings"
 import { transcriptDraft } from "./src/ui/transcript-draft"
-import { meetingTabs, messageSelection, openAnswer, smallButton, speakerName, timeline } from "./src/ui/dialogue"
+import { confirmMessageDeletion, meetingTabs, messageSelection, openAnswer, smallButton, speakerName, timeline } from "./src/ui/dialogue"
 import { chooseFolders, folderLabels, journalSections, saveMeeting } from "./src/ui/journal"
 import { action, caption, demoRow, field, frame, heading, homeIntro, ink, page } from "./src/ui/notebook"
 
@@ -40,8 +40,8 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
 
   function store(draft: Pick<Entry, "messages" | "questions" | "summary" | "summaryVersion" | "revision"> = {
     messages: messages.value, questions: questions.value, summary, summaryVersion, revision,
-  }) {
-    if (!draft.messages.length && !audioName.value && !stored) return
+  }, force = false) {
+    if (!draft.messages.length && !stored && !force) return
     const entry: Entry = {
       id, date: dateLabel, title: title.value || "Заседание от " + dateLabel,
       ...draft, speakers: names.value, folders: folders.value, audioName: audioName.value,
@@ -51,9 +51,9 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
     saveFailed.value = false
   }
 
-  function persist() {
+  function persist(force = false) {
     try {
-      store()
+      store(undefined, force)
       return true
     } catch {
       saveFailed.value = true
@@ -84,11 +84,11 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
     questions.value = next
     return true
   }
-  function rememberAudio(name?: string) {
-    audioName.value = name
+  function removeLegacyAudio() {
+    audioName.value = undefined
     persist()
   }
-  const audio = audioInput(id, () => audioName.value, rememberAudio,
+  const audio = audioInput(id, () => persist(true), () => audioName.value, removeLegacyAudio,
     turns => {
       const next = [...messages.value, ...dialogueFromAudio(turns).map(item => ({ ...item, id: nextId() }))]
       if (!saveTranscript(next)) throw new Error("save_failed")
@@ -106,15 +106,21 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
     }, () => openAudio(true)))
   }
 
-  function saveTranscript(next: Message[]) {
-    try { store({ messages: next, questions: questions.value, summary: "", revision: revision + 1 }) }
+  function saveTranscript(next: Message[], nextQuestions = questions.value) {
+    try { store({ messages: next, questions: nextQuestions, summary: "", revision: revision + 1 }) }
     catch { saveFailed.value = true; return false }
     messages.value = next
+    questions.value = nextQuestions
     revision++
     summary = ""
     summaryVersion = undefined
     feedback.value = ""
     return true
+  }
+
+  function removeMessages(ids: string[]) {
+    const next = removeDialogueMessages(messages.value, questions.value, ids)
+    return saveTranscript(next.messages, next.questions)
   }
 
   const input = UIInput().style({
@@ -141,7 +147,7 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
     questions.value = [...questions.value, { id: nextId(), text, turnIds }]
     feedback.value = ""
     persist()
-  }, () => input.blur())
+  }, () => input.blur(), 13, removeMessages)
 
   function editMessage(message: Message) {
     const edit = field("Реплика")
@@ -188,6 +194,11 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
         question.input.blur()
         Router.pop()
       }).named("save-message"),
+      smallButton("Удалить реплику", () => {
+        edit.input.blur()
+        question.input.blur()
+        confirmMessageDeletion(1, () => removeMessages([message.id]), () => Router.pop())
+      }).named("delete-message"),
     ], () => Router.pop()))
   }
 
@@ -318,11 +329,11 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
     if (saveFailed.value && !persist()) return
     closed = true
     input.blur()
-    audio.close()
+    audio.close(stored)
     Router.pop()
   }
 
-  const topAction = { flexGrow: 1, px: 4 } as const
+  const topAction = { flexGrow: 1, flexShrink: 0, px: 3 } as const
 
   return frame(UIColumn(
     UIRow(
@@ -333,10 +344,10 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
     ).style({ px: 16, pt: 10, pb: 5, gap: 6, alignItems: "center" }),
     tabs.bar.style({ display: () => selection.isActive() ? "none" : "flex" }),
     UIRow(
-      smallButton("Аудио", () => openAudio()).style(topAction).named("open-audio-input"),
-      audio.canDictate ? smallButton(() => audio.listening() ? "Стоп" : "Слушать", audio.toggleLive)
-        .style(topAction) : null,
-      smallButton("Протокол", review).style(topAction).named("open-review"),
+      smallButton("Аудио", () => openAudio(), undefined, 13).style(topAction).named("open-audio-input"),
+      audio.canDictate ? smallButton(() => audio.listening() ? "Стоп" : "Слушать", audio.toggleLive, undefined, 13)
+        .style({ ...topAction, display: () => device.width >= 320 || audio.listening() ? "flex" : "none" }) : null,
+      smallButton("Протокол", review, undefined, 13).style(topAction).named("open-review"),
       selection.button.style(topAction),
       smallButton("Ещё", () => Router.push(page([
         heading("Заседание"),
@@ -348,7 +359,7 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
           persist()
         }, folders.value)),
       ], () => Router.pop()))).style(topAction).named("meeting-options"),
-    ).style({ px: 16, gap: 4, flexWrap: "wrap",
+    ).style({ px: 8, gap: 4,
       display: () => selection.isActive() || tabs.visible() ? "none" : "flex" }),
     selection.toolbar,
     UIColumn(() => messages.value.length ? [] : [

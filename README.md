@@ -5,8 +5,10 @@
 ## Обычный запуск на телефоне
 
 1. Откройте [QR опубликованной версии](https://le.codes/qr/bai5nuv5) на телефоне с LeCodes или отсканируйте его из приложения LeCodes.
-2. Нажмите **«Новое заседание» → «Аудио» → «Выбрать аудиофайл»** и прикрепите запись до 10 МБ. Можно взять [фрагмент реального заседания](assets/examples/hearing-notice.mp3) или записать разговор кнопкой **«Записать»**.
+2. Нажмите **«Новое заседание» → «Аудио» → «Расшифровки» → «Выбрать аудиофайл»** и выберите запись до 10 МБ. Можно взять [фрагмент реального заседания](assets/examples/hearing-notice.mp3) или записать разговор кнопкой **«Записать»**.
 3. Проверьте черновик в виде чата. Нажмите на реплику, чтобы исправить текст или автора, затем нажмите **«Применить»**. Приложение добавит реплики в заседание и откроет краткий протокол. СудПом собирает темы, решения и пункты для уточнения на устройстве. Вопрос в протоколе ведёт к нужной реплике.
+
+**«Аудио» → «Файлы»** прикрепляет несколько файлов без запуска распознавания. На iOS и компьютере вложения хранятся на устройстве, на Android доступны до закрытия приложения. Чтобы удалить реплику, откройте её в режиме правки или отметьте несколько через **«Выбрать»**.
 
 Для больших WAV подготовьте OGG-копию объёмом до 10 МБ. Модель принимает записи длительностью до 90 минут. [Подготовка копий](transcription/README.md#длинные-записи-в-опубликованном-приложении)
 
@@ -52,7 +54,7 @@ python tests/engine/local-model/prepare_speech.py
 ## Проверки
 
 ```powershell
-npx --yes lecodes-cli@2.14.8 test tests/ui/meeting.flow.json tests/ui/folder-audio.flow.json tests/ui/selection.flow.json tests/ui/audio-protocol.flow.json tests/ui/hearing-analysis.flow.json
+npx --yes lecodes-cli@2.14.8 test tests/ui/meeting.flow.json tests/ui/folder-audio.flow.json tests/ui/selection.flow.json tests/ui/audio-protocol.flow.json tests/ui/audio-files.flow.json tests/ui/hearing-analysis.flow.json
 node --test tests/engine/*.test.mjs
 ```
 

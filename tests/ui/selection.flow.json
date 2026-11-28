@@ -13,6 +13,14 @@
     { "tap": "select-messages" },
     { "tap": "cancel-selection", "expect": { "text": "Отправить" } },
     { "tap": "screen-back" },
-    { "tap": "open-questions", "expect": { "text": "Когда продолжится заседание?" } }
+    { "tap": "open-questions", "expect": { "text": "Когда продолжится заседание?" } },
+    { "tap": "screen-back" },
+    { "tap": "unfiled-folder" },
+    { "tap": "folder-entry" },
+    { "tap": "select-messages" },
+    { "tap": "message-example-0-6" },
+    { "tap": "message-example-0-7" },
+    { "tap": "delete-selected-messages", "expect": { "text": "Реплик: 2" } },
+    { "tap": "confirm-delete-messages", "expect": { "text": "Протокол", "notText": "Всегда по-разному." } }
   ]
 }
