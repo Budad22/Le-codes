@@ -11,7 +11,7 @@ export async function loadRemoteMeeting() {
 }
 
 export async function analyzeRemotely(endpoint, key, turns, task, signal) {
-  const input = hearingInput({ turns, tasks: [task] })
+  const input = hearingInput({ turns, tasks: Array.isArray(task) ? task : [task] })
   const labels = new Map()
   for (const turn of input.turns) {
     if (!labels.has(turn.speakerId)) labels.set(turn.speakerId, `Говорящий ${labels.size + 1}`)
@@ -30,10 +30,14 @@ export async function analyzeRemotely(endpoint, key, turns, task, signal) {
     throw Error("Сервер недоступен. Проверьте подключение к Tailscale")
   }
   const report = await response.json().catch(() => null)
-  if (!response.ok) throw Error(report?.error ?? "Ошибка сервера анализа (" + response.status + ")")
+  if (!response.ok) throw Object.assign(Error(report?.error ?? "Ошибка сервера анализа (" + response.status + ")"), { status: response.status })
   const names = new Map([...labels].map(([name, label]) => [label, name]))
-  const items = hearingItems(report, input.turns, task).items
-  const field = task === "summary" ? "text" : "question"
-  for (const item of items) item[field] = item[field].replace(/Говорящий \d+/gu, label => names.get(label) ?? label)
-  return { [task]: items }
+  const result = {}
+  for (const name of input.tasks) {
+    const items = hearingItems(report, input.turns, name).items
+    const field = name === "summary" ? "text" : "question"
+    for (const item of items) item[field] = item[field].replace(/Говорящий \d+/gu, label => names.get(label) ?? label)
+    result[name] = items
+  }
+  return result
 }

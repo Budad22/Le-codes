@@ -1,0 +1,27 @@
+{
+  "name": "Review the judicial hearing example",
+  "steps": [
+    {
+      "expect": {
+        "text": "Судебное заседание"
+      }
+    },
+    {
+      "tap": "hearing-demo",
+      "expect": {
+        "text": "Учебное заседание"
+      }
+    },
+    {
+      "expect": {
+        "text": "Через какую дверь вышел посетитель?"
+      }
+    },
+    {
+      "tap": "hearing-back",
+      "expect": {
+        "text": "Запись, расшифровка и разбор по исходным репликам."
+      }
+    }
+  ]
+}
