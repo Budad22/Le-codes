@@ -4,6 +4,7 @@ import threadedWasmUrl from "@wllama/wllama/esm/multi-thread/wllama.wasm?url"
 import "./style.css"
 import { meetingText, timestamp } from "./meeting-export.mjs"
 import { openNativeMeeting } from "./native-meeting.js"
+import { analyzeRemotely, loadRemoteMeeting } from "./remote-meeting.js"
 import { usesTopicVerifier } from "./verifier-task.mjs"
 import { storeOffline } from "./offline-cache.js"
 import comparisonGrammar from "../../../../engine/expectations/comparison.gbnf?raw"
@@ -27,7 +28,14 @@ const weightsInput = document.querySelector("#weights")
 const summary = document.querySelector("#summary")
 const saveMeeting = document.querySelector("#save-meeting")
 const cancel = document.querySelector("#cancel")
-const deviceRuntime = new URL(location.href).searchParams.get("device") === "1"
+const pageParams = new URL(location.href).searchParams
+const deviceRuntime = pageParams.get("device") === "1"
+const remoteMode = deviceRuntime && pageParams.get("remote") === "1"
+const remoteKey = document.querySelector("#remote-key")
+let remoteEndpoint
+let recordingBusy = false
+const canAnalyze = () => !recordingBusy && (remoteMode ? Boolean(remoteEndpoint && remoteKey.value.trim()) : Boolean(model))
+remoteKey.addEventListener("input", () => { analyze.disabled = !canAnalyze() })
 let generation
 cancel.addEventListener("click", () => generation?.abort())
 let revision = 0
@@ -60,10 +68,11 @@ function showTimes(turns) {
 const speech = connectRecording({
   canPrepare: () => localTextBytes + speechWeightBytes <= 2_500_000_000,
   onBusy(value) {
+    recordingBusy = value
     mode.disabled = Boolean(model) || value
     prepare.disabled = Boolean(model) || value
     dialog.disabled = value
-    analyze.disabled = !model || value
+    analyze.disabled = !canAnalyze()
     summary.disabled = value
   },
   onTurns(turns) {
@@ -72,7 +81,7 @@ const speech = connectRecording({
     dialog.dispatchEvent(new Event("input"))
     recordedTurns = turns
     showTimes(turns)
-    if (turns.length && model) document.querySelector("form").requestSubmit(analyze)
+    if (turns.length && model && !remoteMode) document.querySelector("form").requestSubmit(analyze)
   },
 })
 const saveOffline = document.querySelector("#save-offline")
@@ -112,6 +121,15 @@ if (location.hash === "#meeting" || deviceRuntime) {
     mode.closest("label").hidden = true
     document.querySelector("#offline").hidden = true
     document.querySelector("#weights-label").hidden = true
+  }
+  if (remoteMode) {
+    prepare.hidden = true
+    document.querySelector("#remote-settings").hidden = false
+    analyze.textContent = "Найти расхождения на сервере"
+    loadRemoteMeeting().then(endpoint => {
+      remoteEndpoint = endpoint
+      analyze.disabled = !canAnalyze()
+    }).catch(error => { progress.textContent = error.message })
   }
 }
 dialog.addEventListener("input", () => {
@@ -282,13 +300,14 @@ document.querySelector("form").addEventListener("submit", async (event) => {
   event.preventDefault()
   const text = dialog.value.trim()
   const wantSummary = event.submitter === summary
-  if (!text || (!wantSummary && (!model || analyze.disabled))) return
+  if (!text || (!wantSummary && (!canAnalyze() || analyze.disabled))) return
   const started = performance.now()
   analyze.disabled = true
   summary.disabled = true
   speech.setDisabled(true)
   dialog.disabled = true
-  timing.textContent = "Локальная генерация…"
+  remoteKey.disabled = true
+  timing.textContent = remoteMode && !wantSummary ? "Анализирую на сервере…" : "Локальная обработка…"
   result.textContent = ""
 
   try {
@@ -314,16 +333,18 @@ document.querySelector("form").addEventListener("submit", async (event) => {
         })
       }
       if (wantSummary) {
-        const report = summarize(turns, revision, assessment)
+        const report = summarize(turns, revision, remoteMode ? undefined : assessment)
         const sections = [["summary", "Ключевые реплики"], ["decisions", "Явные согласования"], ["open", "Открытые вопросы"]]
         result.textContent = sections.map(([key, title]) => {
           const lines = report[key].map(item => `${item.text} [${item.turnIds.join(", ")}]`)
           return [title, ...(lines.length ? lines : ["В тексте не выделено"])].join("\n")
         }).join("\n\n")
       } else {
-        const report = await analyzeMeeting(turns, revision, complete, {
-          selector: selectorLoaded, verifier: verifierLoaded, topicVerifier: topicVerifierLoaded, includeResolved: true,
-        })
+        const report = remoteMode
+          ? await analyzeRemotely(remoteEndpoint, remoteKey.value.trim(), turns, revision, generation.signal)
+          : await analyzeMeeting(turns, revision, complete, {
+            selector: selectorLoaded, verifier: verifierLoaded, topicVerifier: topicVerifierLoaded, includeResolved: true,
+          })
         assessment = report
         if (!report.candidates.length) result.textContent = "Открытых расхождений не найдено"
         for (const card of [...report.candidates, ...(report.resolved ?? [])]) {
@@ -378,7 +399,8 @@ document.querySelector("form").addEventListener("submit", async (event) => {
     summary.disabled = mode.value !== "meeting"
     speech.setDisabled(false)
     dialog.disabled = false
-    analyze.disabled = !model
+    remoteKey.disabled = false
+    analyze.disabled = !canAnalyze()
   }
 })
 

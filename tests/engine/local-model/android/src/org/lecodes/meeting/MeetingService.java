@@ -17,6 +17,7 @@ import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.URL;
 import java.security.SecureRandom;
+import java.util.concurrent.CountDownLatch;
 
 public final class MeetingService extends Service {
     static volatile String status = "Диктофон готов к запуску.";
@@ -42,7 +43,7 @@ public final class MeetingService extends Service {
         PendingIntent stop = PendingIntent.getService(this, 1, new Intent(this, MeetingService.class).setAction("stop"),
             PendingIntent.FLAG_IMMUTABLE);
         startForeground(1, new Notification.Builder(this, channel)
-            .setContentTitle("Диктофон для двоих").setContentText("Модель работает на телефоне")
+            .setContentTitle("Диктофон для двоих").setContentText("Диктофон работает на телефоне")
             .setSmallIcon(android.R.drawable.ic_btn_speak_now).setContentIntent(open)
             .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Завершить", stop).setOngoing(true).build());
         status = "Открываю файлы модели…";
@@ -56,8 +57,20 @@ public final class MeetingService extends Service {
             File base = getExternalFilesDir(null);
             if (base == null) throw new IOException("Недоступно хранилище приложения.");
             File web = new File(base, "web"), weights = new File(base, "weights");
+            if (!new File(web, "index.html").isFile())
+                throw new IOException("Установите файлы диктофона с помощью install.py.");
+            if (new File(web, "remote-config.json").isFile()) {
+                synchronized (this) {
+                    if (stopped) return;
+                    site = new LocalSite(web);
+                    address = site.origin() + "/?device=1&remote=1";
+                    status = "Диктофон готов. Расшифровка и саммари работают на телефоне.";
+                }
+                new CountDownLatch(1).await();
+                return;
+            }
             File first = new File(weights, "meeting-iq4-00001-of-00005.gguf");
-            if (!first.isFile() || !new File(web, "index.html").isFile())
+            if (!first.isFile())
                 throw new IOException("Установите файлы диктофона с помощью install.py.");
             File libraries = new File(getApplicationInfo().nativeLibraryDir);
             int port;
@@ -122,7 +135,8 @@ public final class MeetingService extends Service {
         if (process != null && process.isAlive()) process.destroyForcibly();
         if (site != null) site.close();
         if (worker != null) worker.interrupt();
-        if (status.startsWith("Модель готова") || status.startsWith("Открываю")) status = "Работа модели завершена.";
+        if (status.startsWith("Модель готова") || status.startsWith("Диктофон готов") ||
+            status.startsWith("Открываю")) status = "Работа диктофона завершена.";
         stopForeground(STOP_FOREGROUND_REMOVE);
         super.onDestroy();
     }

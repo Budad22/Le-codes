@@ -50,7 +50,7 @@ public final class MeetingActivity extends Activity {
         });
         layout.addView(open);
         Button stop = new Button(this);
-        stop.setText("Завершить работу модели");
+        stop.setText("Закрыть диктофон");
         stop.setOnClickListener(v -> {
             opening = false;
             stopService(new Intent(this, MeetingService.class));

@@ -2,24 +2,74 @@
 import argparse
 import json
 from pathlib import Path
+import sys
 
 import torch
 from peft import LoraConfig, PeftModel, get_peft_model
 from transformers import AutoModelForCausalLM, AutoTokenizer, Trainer, TrainingArguments, set_seed
 
 
+class AnswerOnlyTrainer(Trainer):
+    """Avoid projecting prompt tokens into the full vocabulary during training."""
+
+    def compute_loss(self, model, inputs, return_outputs=False, num_items_in_batch=None):
+        # This trainer uses a batch size of one. Logit i predicts token i+1.
+        labels = inputs["labels"][0, 1:]
+        positions = torch.nonzero(labels.ne(-100), as_tuple=True)[0]
+        outputs = model(input_ids=inputs["input_ids"], attention_mask=inputs.get("attention_mask"),
+                        logits_to_keep=positions)
+        loss = torch.nn.functional.cross_entropy(outputs.logits[0].float(), labels[positions])
+        return (loss, outputs) if return_outputs else loss
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--base", type=Path, default=Path("../qwen3-training-base"))
     parser.add_argument("--initial-adapter", type=Path)
+    parser.add_argument("--no-thinking", action="store_true")
+    parser.add_argument("--skip-long-examples", action="store_true")
+    parser.add_argument("--answer-only-logits", action="store_true")
+    parser.add_argument("--host-embedding", action="store_true")
+    parser.add_argument("--eval-interval", type=int, default=35)
+    parser.add_argument("--validation-limit", type=int)
     parser.add_argument("--steps", type=int, default=140)
     parser.add_argument("--learning-rate", type=float, default=0.00008)
     options = parser.parse_args()
     if not torch.cuda.is_available():
         raise RuntimeError("CUDA training required")
-    base = Path("../qwen3-training-base")
+    base = options.base.resolve()
     set_seed(384)
     tokenizer = AutoTokenizer.from_pretrained(base)
-    model = AutoModelForCausalLM.from_pretrained(base, device_map={"":0}, dtype=torch.float16)
+
+    def dataset(split):
+        result = []
+        skipped = 0
+        for line in Path(f"selector-{split}.jsonl").read_text(encoding="utf-8").splitlines():
+            item = json.loads(line)
+            template = {"enable_thinking": False} if options.no_thinking else {}
+            prompt = tokenizer.apply_chat_template(item["messages"], tokenize=True, add_generation_prompt=True,
+                                                   return_dict=False, **template)
+            answer = tokenizer.encode(item["answer"],add_special_tokens=False)+[tokenizer.eos_token_id]
+            if len(prompt) + len(answer) > 512:
+                if options.skip_long_examples:
+                    skipped += 1
+                    continue
+                raise ValueError("Example exceeds training context")
+            result.append({"input_ids":prompt+answer,"labels":[-100]*len(prompt)+answer})
+        if not result:
+            raise ValueError(f"No usable examples in {split}")
+        print(f"{split}: {len(result)} examples, {skipped} over 512 tokens", flush=True)
+        return result
+
+    train, validation = dataset("train"), dataset("validation")
+    if options.validation_limit:
+        validation = validation[:options.validation_limit]
+    if options.host_embedding:
+        sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "engine/remote"))
+        from qwen_model import load_qwen
+        model = load_qwen(base, host_embedding=True)
+    else:
+        model = AutoModelForCausalLM.from_pretrained(base, device_map={"":0}, dtype=torch.float16)
     model.config.use_cache = False
     model.requires_grad_(False)
     if options.initial_adapter:
@@ -29,25 +79,19 @@ def main():
                                             lora_dropout=0.05,task_type="CAUSAL_LM"))
     model.print_trainable_parameters()
 
-    def dataset(split):
-        result = []
-        for line in Path(f"selector-{split}.jsonl").read_text(encoding="utf-8").splitlines():
-            item = json.loads(line)
-            prompt = tokenizer.apply_chat_template(item["messages"],tokenize=True,add_generation_prompt=True)
-            answer = tokenizer.encode(item["answer"],add_special_tokens=False)+[tokenizer.eos_token_id]
-            if len(prompt)+len(answer)>512:
-                raise ValueError("Example exceeds training context")
-            result.append({"input_ids":prompt+answer,"labels":[-100]*len(prompt)+answer})
-        return result
-
+    interval = min(options.eval_interval, options.steps)
     args = TrainingArguments(output_dir="selector-checkpoints",per_device_train_batch_size=1,
         per_device_eval_batch_size=1,gradient_accumulation_steps=4,max_steps=options.steps,
         learning_rate=options.learning_rate,warmup_steps=8,lr_scheduler_type="cosine",logging_steps=5,
-        eval_strategy="steps",eval_steps=35,save_strategy="steps",save_steps=35,save_total_limit=2,
+        logging_first_step=True,
+        eval_strategy="steps",eval_steps=interval,save_strategy="steps",save_steps=interval,save_total_limit=2,
         load_best_model_at_end=True,metric_for_best_model="eval_loss",greater_is_better=False,
-        gradient_checkpointing=True,gradient_checkpointing_kwargs={"use_reentrant":False},
+        gradient_checkpointing=True,gradient_checkpointing_kwargs={"use_reentrant":False}, label_names=["labels"],
         fp16=True,report_to="none",dataloader_pin_memory=False,disable_tqdm=True,seed=384)
-    trainer = Trainer(model=model,args=args,train_dataset=dataset("train"),eval_dataset=dataset("validation"))
+    trainer_type = AnswerOnlyTrainer if options.answer_only_logits else Trainer
+    trainer = trainer_type(model=model,args=args,train_dataset=train,eval_dataset=validation)
+    if options.answer_only_logits:
+        trainer.model_accepts_loss_kwargs = False
     trainer.train()
     model.save_pretrained("selector-adapter")
 

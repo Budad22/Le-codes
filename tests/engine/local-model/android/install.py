@@ -40,6 +40,9 @@ def main():
         if subprocess.check_output(adb + ["shell", "sha256sum", temporary], text=True).split()[0] != record["sha256"]:
             raise ValueError("Ошибка контрольной суммы на телефоне: " + rel)
         subprocess.run(adb + ["shell", "mv", temporary, target], check=True)
+    for name in ("web/remote-config.json", "web/remote-cert.pem"):
+        if name not in manifest["files"]:
+            subprocess.run(adb + ["shell", "rm", "-f", BASE + "/" + name], check=True)
     # Vite gives every new entry bundle a new filename. Retire previous bundles
     # only after every file of the new version has passed the device-side check.
     assets = BASE + "/web/assets"
@@ -63,7 +66,10 @@ def main():
                 subprocess.run(adb + ["shell", "rm", "-f", BASE + "/" + previous], check=True)
     # ADB owns the descendants it created. The app-specific parent stays scoped to
     # this package, while its own process must be able to traverse these directories.
-    subprocess.run(adb + ["shell", "chmod", "-R", "a+rX", BASE + "/weights", BASE + "/web"], check=True)
+    folders = [BASE + "/web"]
+    if not manifest.get("remote_detection"):
+        folders.append(BASE + "/weights")
+    subprocess.run(adb + ["shell", "chmod", "-R", "a+rX", *folders], check=True)
     subprocess.run(adb + ["shell", "am", "start", "-n", PACKAGE + "/.MeetingActivity"], check=True)
     print("Готово. Откройте диктофон. USB можно отключить.")
 

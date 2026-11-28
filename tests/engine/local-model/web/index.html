@@ -28,6 +28,10 @@
     <form>
       <label for="dialog">Тестовый диалог</label>
       <textarea id="dialog" rows="4" maxlength="500" required spellcheck="false" autocomplete="off" autocorrect="off" placeholder="Вставьте короткий вымышленный диалог"></textarea>
+      <div id="remote-settings" hidden>
+        <label>Ключ сервера <input id="remote-key" type="password" autocomplete="off"></label>
+        <p>При поиске расхождений на сервер отправляется текст разговора с метками участников. Аудио и саммари обрабатываются на устройстве.</p>
+      </div>
       <button id="analyze" disabled>Извлечь день недели</button>
       <button id="save-meeting" type="button" hidden disabled>Скачать итог разговора</button>
       <button id="summary" type="submit" hidden disabled>Саммари разговора</button>
