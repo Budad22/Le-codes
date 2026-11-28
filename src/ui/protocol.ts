@@ -1,10 +1,13 @@
-import { isOpenQuestion } from "../meeting/dialogue"
+import { dialogueForReview, isOpenQuestion } from "../meeting/dialogue"
 import type { Message, Question } from "../meeting/dialogue"
+import { analyzeExample } from "../meeting/examples"
+import { analyzeHearingLocally, hearingSummaryVersion } from "../meeting/hearing-review"
 import { questionCard, smallButton, timeline } from "./dialogue"
 import { caption, frame, heading, ink, page, readingText, sectionTitle } from "./notebook"
 
 type ProtocolData = {
   summary: string
+  summaryVersion?: number
   messages: Message[]
   questions: Question[]
   speakers?: [string, string]
@@ -32,12 +35,23 @@ function openSources(read: () => ProtocolData, question: Question) {
 
 export function protocolScreen(read: () => ProtocolData, answer: (question: Question) => void) {
   const back = () => Router.pop()
+  const summary = computed(() => {
+    const data = read()
+    if (!data.summary || data.summaryVersion === hearingSummaryVersion) return data.summary
+    const turns = dialogueForReview(data.messages)
+    return (analyzeExample(turns, 1) ?? analyzeHearingLocally(turns, 1)).summary
+  })
   return page([
     heading("Краткий протокол", 33),
-    UIColumn(() => {
-      const summary = read().summary
-      return summary ? summary.split(/\n{2,}/u).map(line => readingText(line)) : [caption("Сначала добавьте реплики.")]
-    }).style({ p: 15, gap: 10, borderRadius: 12, bgColor: ink.surface, border: "1px solid " + ink.border }),
+    UIColumn(() => summary.value ? summary.value.split(/\n{2,}/u).map(block => {
+      const [title, ...points] = block.split("\n")
+      return points.length ? UIColumn(
+        sectionTitle(title),
+        ...points.map(point => readingText(point)),
+      ).style({ gap: 5 }) : readingText(title)
+    }) : [caption("Сначала добавьте реплики.")]).style({
+      p: 15, gap: 13, borderRadius: 12, bgColor: ink.surface, border: "1px solid " + ink.border,
+    }).named("hearing-summary"),
     sectionTitle("Вопросы для уточнения"),
     UIColumn(() => {
       const questions = read().questions.filter(isOpenQuestion)

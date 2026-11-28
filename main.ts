@@ -1,7 +1,7 @@
 import { analyzeExample, examples } from "./src/meeting/examples"
-import { analyzeHearingLocally } from "./src/meeting/hearing-review"
+import { analyzeHearingLocally, hearingSummaryVersion } from "./src/meeting/hearing-review"
 import { protocolScreen } from "./src/ui/protocol"
-import { dialogueFromAudio } from "./src/meeting/dialogue"
+import { dialogueForReview, dialogueFromAudio } from "./src/meeting/dialogue"
 import type { Message, Question, Speaker } from "./src/meeting/dialogue"
 import type { Analysis, MeetingProcessing } from "./src/contracts/meeting-engine"
 import type { Entry } from "./src/meeting/history"
@@ -28,6 +28,7 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
   const id = initial?.id ?? date.getTime() + "-" + (++sequence)
   const nextId = () => "turn-" + Date.now() + "-" + (++sequence)
   let summary = initial?.summary ?? ""
+  let summaryVersion = initial?.summaryVersion
   let revision = initial?.revision ?? 1
   let closed = false
   let stored = !!initial
@@ -35,7 +36,9 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
   const saveFailed = signal(false)
   let audioScreen: UIScreen | undefined
 
-  function store(draft = { messages: messages.value, questions: questions.value, summary, revision }) {
+  function store(draft: Pick<Entry, "messages" | "questions" | "summary" | "summaryVersion" | "revision"> = {
+    messages: messages.value, questions: questions.value, summary, summaryVersion, revision,
+  }) {
     if (!draft.messages.length && !audioName.value && !stored) return
     const entry: Entry = {
       id, date: dateLabel, title: title.value || "Заседание от " + dateLabel,
@@ -61,11 +64,13 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
     messages.value = [...messages.value, ...items.map(item => ({ ...item, id: nextId() }))]
     revision++
     summary = ""
+    summaryVersion = undefined
     feedback.value = ""
     persist()
   }
 
-  const readProtocol = () => ({ messages: messages.value, questions: questions.value, speakers: names.value, summary })
+  const readProtocol = () => ({ messages: messages.value, questions: questions.value, speakers: names.value,
+    summary, summaryVersion })
   function rememberAudio(name?: string) {
     audioName.value = name
     persist()
@@ -94,6 +99,7 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
     messages.value = next
     revision++
     summary = ""
+    summaryVersion = undefined
     feedback.value = ""
     return true
   }
@@ -149,6 +155,7 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
             ? { ...item, text, speaker: selected.value } : item)
           revision++
           summary = ""
+          summaryVersion = undefined
           questions.value = questions.value.flatMap(item => {
             if (!item.turnIds.includes(message.id)) return [item]
             if (item.suggested && !item.note && !item.agreement && !item.answer) return []
@@ -192,20 +199,22 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
     const answered = previous.filter(item => item.suggested && (item.note || item.agreement || item.answer || item.resolved)
       && !generated.includes(item))
     const nextQuestions = [...kept, ...generated, ...answered]
-    try { store({ messages: next, questions: nextQuestions, summary: analysis.summary, revision: analysis.revision }) }
+    try {
+      store({ messages: next, questions: nextQuestions, summary: analysis.summary,
+        summaryVersion: hearingSummaryVersion, revision: analysis.revision })
+    }
     catch { saveFailed.value = true; return false }
     messages.value = next
     questions.value = nextQuestions
     summary = analysis.summary
+    summaryVersion = hearingSummaryVersion
     revision = analysis.revision
     feedback.value = ""
     return true
   }
 
   function saveReview(next: Message[], currentRevision: number) {
-    const source = next.map(({ id, text, speaker: slot, startMs, endMs }) => ({
-      id, text, startMs, endMs, speakerId: slot === null ? undefined : String(slot),
-    }))
+    const source = dialogueForReview(next)
     const report = analyzeExample(source, currentRevision) ?? analyzeHearingLocally(source, currentRevision)
     return apply(report, next)
   }

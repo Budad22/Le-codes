@@ -7,6 +7,7 @@ export type Entry = {
   messages: Message[]
   questions: Question[]
   summary: string
+  summaryVersion?: number
   folders: string[]
   revision?: number
   speakers?: [string, string]
@@ -67,9 +68,10 @@ function readEntry(value: unknown): Entry {
     throw new Error("Invalid meeting")
   }
   const { id, date, title, summary, folder, speakers, revision, audioName, audioDevice, audioJob } = value
+  const summaryVersion = typeof value.summaryVersion === "number" ? value.summaryVersion : undefined
   const folders = [...new Set((value.folders as string[] | undefined) ?? (folder ? [folder] : []))].filter(Boolean)
   const displayTitle = title === "Встреча от " + date ? "Заседание от " + date : title
-  const base = { id, date, title: displayTitle, summary, folders, speakers, revision, audioName, audioDevice, audioJob }
+  const base = { id, date, title: displayTitle, summary, summaryVersion, folders, speakers, revision, audioName, audioDevice, audioJob }
   if (value.messages === undefined && value.questions === undefined) {
     if (!pair(value.quotes, text) || !text(value.question) || !(value.note === undefined || text(value.note))
       || !(value.agreement === undefined || agreement(value.agreement))) throw new Error("Invalid old meeting")

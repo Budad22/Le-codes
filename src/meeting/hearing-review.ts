@@ -1,7 +1,8 @@
 import type { Analysis, Turn } from "../contracts/meeting-engine"
 
-const conclusion = /(?:постановил|определил|приобщить|удовлетворить|отказать|отложить|назначить|объявил перерыв)/iu
-const evidence = /(?:представил|исследу|подписа|сообщил|показан|признал|подтвердил|доказательств|документ|запис[ьи])/iu
+import { summarizeHearing } from "./hearing-summary"
+
+export const hearingSummaryVersion = 1
 const uncertain = /(?:не помню|не уверен|не могу (?:сказать|вспомнить|подтвердить)|не удалось (?:установить|подтвердить)|(?:нужно|надо|предстоит) (?:проверить|уточнить|сверить)|возможно|показалось|оспарива|возража|противореч|не соглас)/iu
 const ignored = new Set(["сегодня", "заседание", "утверждает", "сказал", "сообщил", "однако", "проверя", "просматрива", "который"])
 
@@ -33,15 +34,11 @@ function matchValues(text: string, { pattern, normalize }: (typeof facts)[number
 }
 
 export function analyzeHearingLocally(turns: readonly Turn[], revision: number): Analysis {
-  const rows = turns.filter(turn => turn.text.trim()).map((turn, index) => ({
-    turn, index, terms: terms(turn.text),
-    score: conclusion.test(turn.text) ? 3 : evidence.test(turn.text) ? 2 : uncertain.test(turn.text) ? 1 : 0,
-    values: facts.map(fact => matchValues(turn.text, fact)),
+  const transcript = turns.filter(turn => turn.text.trim())
+  const rows = transcript.map(turn => ({
+    turn, terms: terms(turn.text), values: facts.map(fact => matchValues(turn.text, fact)),
   }))
-  const anchors = new Set([0, rows.length - 1])
-  const ranked = rows.filter(row => !anchors.has(row.index)).sort((a, b) => b.score - a.score || a.index - b.index)
-  for (const row of ranked.slice(0, 4)) anchors.add(row.index)
-  const selected = rows.filter(row => anchors.has(row.index))
+  const conflicts: { text: string; ids: readonly string[] }[] = []
   const questions: Analysis["questions"][number][] = []
   const covered = new Set<string>()
 
@@ -54,7 +51,13 @@ export function analyzeHearingLocally(turns: readonly Turn[], revision: number):
     if (!neighbor || covered.has(row.turn.id)) continue
     const type = row.values.findIndex((values, i) => values.length === 1 && neighbor.values[i].length === 1
       && values[0] !== neighbor.values[i][0])
-    questions.push({ turnIds: [neighbor.turn.id, row.turn.id], topic: facts[type].type, question: facts[type].question })
+    const turnIds = [neighbor.turn.id, row.turn.id] as const
+    const fact = facts[type]
+    const values = [neighbor.turn, row.turn].map(turn => Array.from(turn.text.matchAll(fact.pattern))[0][0])
+    const description = fact.type === "Время" ? "Время требует сверки."
+      : fact.type === "Дата" ? "Дата требует сверки." : "Сумма требует сверки."
+    conflicts.push({ ids: turnIds, text: description + " В записи указаны " + values.join(" и ") + "." })
+    questions.push({ turnIds, topic: fact.type, question: fact.question })
     covered.add(neighbor.turn.id)
     covered.add(row.turn.id)
   }
@@ -81,8 +84,7 @@ export function analyzeHearingLocally(turns: readonly Turn[], revision: number):
 
   return {
     revision,
-    summary: selected.map(row => excerpt(row.turn.text)).join("\n\n"),
-    summaryTurnIds: selected.map(row => row.turn.id),
+    ...summarizeHearing(transcript, conflicts),
     questions,
   }
 }

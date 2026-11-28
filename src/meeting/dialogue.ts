@@ -25,6 +25,10 @@ export const isOpenQuestion = (question: Question) =>
 
 export const questionAnswer = (question: Question) => question.answer ?? question.agreement?.answer ?? ""
 
+export function dialogueForReview(messages: readonly Message[]): Turn[] {
+  return messages.map(({ speaker, ...turn }) => ({ ...turn, speakerId: speaker === null ? undefined : String(speaker) }))
+}
+
 export function dialogueFromAudio(turns: readonly Turn[]): Omit<Message, "id">[] {
   const speakers = new Map<string, number>()
   return turns.flatMap(turn => {

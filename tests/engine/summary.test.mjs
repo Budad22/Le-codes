@@ -62,3 +62,32 @@ test("a brief objection survives between two longer proposals by the other speak
     {id: 3, speakerId: "А", text: "Потом запустите основную запись."}]
   assert.ok(extractSummary(turns, 1).summary.some(note => note.turnIds.includes(2)))
 })
+
+
+test("the native protocol condenses decisions and follow-ups without repeating the dialogue", async () => {
+  const { summarizeHearing } = await import("../../src/meeting/hearing-summary.ts")
+  const turns = [
+    { id: "hello", text: "Здравствуйте, хорошо меня слышно?" },
+    { id: "evidence", text: "Суд исследовал акт приёма работ." },
+    { id: "decision", text: "Суд отложил заседание на 2 декабря." },
+    { id: "next", text: "Нужно проверить подпись подрядчика." },
+  ]
+  const { summary, summaryTurnIds } = summarizeHearing(turns, [])
+  assert.equal(summary, "Обсуждение\nИзучили акт приёма работ.\n\nРешения\nПеренесли заседание на 2 декабря.\n\nЧто уточнить\nПроверить подпись подрядчика.")
+  assert.deepEqual(summaryTurnIds, ["evidence", "decision", "next"])
+  for (const { text } of turns) assert.ok(!summary.includes(text), text)
+})
+
+test("the native protocol leaves a conditional agreement and an ambiguous date unresolved", async () => {
+  const { summarizeHearing } = await import("../../src/meeting/hearing-summary.ts")
+  const { summary, summaryTurnIds } = summarizeHearing([
+    { id: "first", speakerId: "0", text: "Когда будет заседание?" },
+    { id: "second", speakerId: "1", text: "Думаю, завтра или сегодня." },
+    { id: "proposal", speakerId: "0", text: "Предлагаю вызвать свидетеля." },
+    { id: "answer", speakerId: "1", text: "Согласен. Но только если будет доступен." },
+  ], [])
+  assert.match(summary, /Дата заседания требует уточнения/u)
+  assert.match(summary, /завтра и сегодня/u)
+  assert.doesNotMatch(summary, /^Решения$/mu)
+  assert.deepEqual(summaryTurnIds, ["first", "second"])
+})

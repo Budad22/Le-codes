@@ -127,7 +127,8 @@
     { "type": "draft-message-text", "text": "Подрядчик подписал акт в 18:40. По журналу." },
     { "tap": "save-draft-message", "expect": { "text": "По журналу." } },
     { "tap": "apply-transcript-draft", "expect": { "text": "Краткий протокол" } },
-    { "expect": { "text": "По журналу." } },
+    { "expect": { "text": "СудПом" } },
+    { "expect": { "text": "В записи указаны 18:40 и 18:50.", "notText": "По журналу." } },
     {
       "expect": {
         "text": "Какое время подтверждает источник?"
