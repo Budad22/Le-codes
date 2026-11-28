@@ -111,9 +111,12 @@ export function audioInput(
     stopPlayback()
     state.value = "starting"
     status.value = "Запрашиваем доступ к микрофону…"
+    let ended = false
     try {
       current.addEventListener("ended", () => {
-        if (recorder === current) void finish()
+        if (recorder !== current) return
+        ended = true
+        void finish()
       })
       await current.start({ raw: true, bitrate: 96, maxDuration: 60 * 60 * 1000 })
       if (operation !== version) {
@@ -121,7 +124,9 @@ export function audioInput(
         return
       }
       state.value = "recording"
-      status.value = "Идёт запись."
+      // The host can interrupt the microphone before its start promise resolves.
+      if (ended) await finish()
+      else status.value = "Идёт запись."
     } catch (cause) {
       if (operation !== version) return
       recorder = undefined
