@@ -1,10 +1,12 @@
 import { analyzeExample, examples } from "./src/meeting/examples"
-import { dialogueFromAudio } from "./src/meeting/dialogue"
+import { dialogueFromAudio, isOpenQuestion } from "./src/meeting/dialogue"
 import type { Message, Question, Speaker } from "./src/meeting/dialogue"
 import type { Analysis, MeetingProcessing } from "./src/contracts/meeting-engine"
+import { analyzeDisagreements } from "./src/meeting/disagreements"
 import type { Entry } from "./src/meeting/history"
 import { audioInput } from "./src/ui/audio-input"
 import { meetingTabs, messageSelection, openAnswer, smallButton, speakerName, timeline } from "./src/ui/dialogue"
+import { analysisConnection, openDisagreementSettings, whenAnalysisConnectionLoaded } from "./src/ui/disagreement-settings"
 import { chooseFolders, folderLabels, journalSections, saveMeeting } from "./src/ui/journal"
 import { action, caption, demoRow, field, frame, heading, homeIntro, ink, page } from "./src/ui/notebook"
 
@@ -28,13 +30,14 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
   let revision = initial?.revision ?? 1
   let closed = false
   let pending = false
+  let returnFromAudio: (() => boolean) | undefined
   const saveFailed = signal(false)
 
-  function store(draft = { messages: messages.value, summary, revision }) {
+  function store(draft = { messages: messages.value, summary, revision }, savedQuestions = questions.value) {
     if (!draft.messages.length) return
     const entry: Entry = {
       id, date: dateLabel, title: title.value || "Встреча от " + dateLabel,
-      ...draft, questions: questions.value, speakers: names.value, folders: folders.value,
+      ...draft, questions: savedQuestions, speakers: names.value, folders: folders.value,
     }
     saveMeeting(entry)
     saveFailed.value = false
@@ -67,6 +70,17 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
     revision++
     summary = ""
     feedback.value = ""
+    const leaveAudio = returnFromAudio
+    const recordedRevision = revision
+    if (leaveAudio) void whenAnalysisConnectionLoaded().then(connection => {
+      if (!connection) return
+      // The audio screen releases its busy state after this transcript callback returns.
+      setTimeout(() => {
+        if (!closed && revision === recordedRevision && returnFromAudio === leaveAudio && leaveAudio()) {
+          void review(true)
+        }
+      }, 0)
+    })
   }, processing ? (file, active) => processing.transcribeFile(file, active) : undefined)
 
   const input = UIInput().style({
@@ -123,7 +137,7 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
           questions.value = questions.value.flatMap(item => {
             if (!item.turnIds.includes(message.id)) return [item]
             if (item.suggested && !item.note && !item.agreement && !item.answer) return []
-            return [{ ...item, suggested: false, resolved: false, agreement: item.agreement
+            return [{ ...item, suggested: false, askTurnIds: undefined, resolved: false, agreement: item.agreement
               ? { ...item.agreement, confirmed: [false, false] as [boolean, boolean] } : undefined }]
           })
         }
@@ -142,7 +156,7 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
     ], () => Router.pop()))
   }
 
-  function apply(analysis: Analysis) {
+  function apply(analysis: Analysis, preserveSummary = false) {
     const ids = new Set(messages.value.map(item => item.id))
     const previous = questions.value
     const kept = previous.filter(question => !question.suggested)
@@ -158,18 +172,19 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
       const existing = previous.find(item => item.text === text
         && item.turnIds.length === 2 && item.turnIds.every((id, index) => id === question.turnIds[index]))
       if (existing) return kept.includes(existing) ? [] : [existing]
-      return [{ id: nextId(), text, turnIds: [...question.turnIds], suggested: true }]
+      return [{ id: nextId(), text, turnIds: [...question.turnIds],
+        askTurnIds: question.askTurnIds ? [...question.askTurnIds] : undefined, suggested: true }]
     })
     const answered = previous.filter(item => item.suggested && (item.note || item.agreement || item.answer)
       && !generated.includes(item))
     questions.value = [...kept, ...generated, ...answered]
-    summary = analysis.summary
+    if (!preserveSummary) summary = analysis.summary
     persist()
   }
 
-  async function review() {
+  async function review(automatic = false) {
     if (pending || closed) return
-    send()
+    if (!automatic) send()
     const snapshot = messages.value
     if (!snapshot.length) { feedback.value = "Добавьте реплику."; return }
     const currentRevision = revision
@@ -182,22 +197,32 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
       feedback.value = demo.questions.length ? "" : "Вопросов нет."
       return
     }
-    if (!processing) { feedback.value = "Нажмите на реплику, чтобы добавить вопрос."; return }
-    feedback.value = "Разбираем…"
     pending = true
     try {
-      if (!(await processing.prepare()).analysis) throw new Error("Unavailable")
+      const connection = await whenAnalysisConnectionLoaded()
       if (closed || revision !== currentRevision) return
-      const result = await processing.analyze(source, currentRevision)
+      if (!connection && !processing) {
+        if (!automatic) openDisagreementSettings(() => { void review() })
+        return
+      }
+      feedback.value = "Ищем расхождения…"
+      if (!connection && !(await processing?.prepare())?.analysis) throw new Error("Разбор недоступен.")
       if (closed || revision !== currentRevision) return
+      const result = connection
+        ? await analyzeDisagreements(connection, source, currentRevision)
+        : await processing!.analyze(source, currentRevision)
+      if (closed || revision !== currentRevision || (connection && analysisConnection.value !== connection)) return
       const ids = new Set(source.map(turn => turn.id))
       if (result.revision !== currentRevision || typeof result.summary !== "string"
         || !Array.isArray(result.summaryTurnIds) || !result.summaryTurnIds.every(id => ids.has(id))
-        || !Array.isArray(result.questions)) throw new Error("Invalid result")
-      apply(result)
-      feedback.value = result.questions.length ? "" : "Вопросов нет."
-    } catch {
-      if (!closed && revision === currentRevision) feedback.value = "Разбор недоступен."
+        || !Array.isArray(result.questions)) throw new Error("Сервер вернул неверный результат.")
+      apply(result, Boolean(connection))
+      feedback.value = result.questions.length ? "" : "Расхождений не найдено."
+      if (connection && result.questions.length) tabs.show()
+    } catch (cause) {
+      if (!closed && revision === currentRevision) {
+        feedback.value = cause instanceof Error ? cause.message : "Разбор недоступен."
+      }
     } finally {
       pending = false
     }
@@ -223,13 +248,16 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
 
   function openAudio() {
     audio.suspend()
-    const back = () => {
-      if (!audio.leave()) {
-        toast("Остановите или отмените текущую операцию.")
-        return
-      }
+    const leave = () => {
+      if (!audio.leave()) return false
+      returnFromAudio = undefined
       Router.pop()
       setTimeout(chat.scrollToEnd, 0)
+      return true
+    }
+    returnFromAudio = leave
+    const back = () => {
+      if (!leave()) toast("Остановите или отмените текущую операцию.")
     }
     Router.push(page([
       heading("Аудио"),
@@ -258,13 +286,25 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
     ], () => Router.pop()))
   }
 
-  const answer = (question: Question) => openAnswer(question, updated => {
-    questions.value = questions.value.map(item => item.id === updated.id ? updated : item)
-    persist()
-  })
+  const evidence = () => ({ messages: messages.value, speakers: names.value })
+  function answer(question: Question) {
+    openAnswer(question, updated => {
+      if (!questions.value.some(item => item.id === updated.id)) throw new Error("Вопрос изменился.")
+      const next = questions.value.map(item => item.id === updated.id ? updated : item)
+      store(undefined, next)
+      questions.value = next
+    }, {
+      evidence: evidence(),
+      onResolved: question.askTurnIds && isOpenQuestion(question) ? () => {
+        const next = questions.value.find(item => item.askTurnIds && isOpenQuestion(item))
+        if (next) answer(next)
+        else tabs.show(false)
+      } : undefined,
+    })
+  }
   const chat = timeline(() => ({ messages: messages.value, questions: questions.value, speakers: names.value }),
     { editMessage, editQuestion: answer, follow: true, selection })
-  const tabs = meetingTabs(() => questions.value, chat.jump, answer, () => input.blur())
+  const tabs = meetingTabs(() => questions.value, chat.jump, answer, () => input.blur(), evidence)
 
   function back() {
     if (selection.isActive()) { selection.clear(); return }
@@ -295,6 +335,7 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
       smallButton("Ещё", () => Router.push(page([
         heading("Встреча"),
         demoRow("Участники", editNames),
+        demoRow("Сервер разбора", () => openDisagreementSettings()).named("analysis-settings"),
         demoRow("Папки", () => chooseFolders(value => {
           folders.value = value
           persist()

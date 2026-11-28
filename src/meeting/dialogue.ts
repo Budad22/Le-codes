@@ -13,6 +13,7 @@ export type Question = {
   id: string
   text: string
   turnIds: string[]
+  askTurnIds?: string[]
   note?: string
   agreement?: { answer: string; confirmed: [boolean, boolean] }
   answer?: string

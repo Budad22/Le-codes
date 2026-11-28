@@ -44,6 +44,8 @@ function message(value: unknown): value is Message {
 function question(value: unknown): value is Question {
   return record(value) && text(value.id) && text(value.text)
     && Array.isArray(value.turnIds) && value.turnIds.length > 0 && value.turnIds.every(text)
+    && (value.askTurnIds === undefined || (Array.isArray(value.askTurnIds)
+      && value.askTurnIds.length > 0 && value.askTurnIds.length <= 2 && value.askTurnIds.every(text)))
     && (value.note === undefined || text(value.note))
     && (value.agreement === undefined || agreement(value.agreement))
     && (value.answer === undefined || text(value.answer))

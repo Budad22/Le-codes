@@ -22,9 +22,25 @@ function answerButton(open: boolean, click: () => void) {
   })
 }
 
+type QuestionContext = { messages: readonly Message[]; speakers?: [string, string] }
+
+function questionEvidence(question: Question, context?: QuestionContext) {
+  if (!question.askTurnIds || !context) return null
+  const sources = question.turnIds.map(id => context.messages.find(message => message.id === id))
+  const addressees = new Set(sources.flatMap(message => message && message.speaker !== null
+    && question.askTurnIds?.includes(message.id) ? [speakerName(message.speaker, context.speakers)] : []))
+  return UIColumn(
+    ...sources.flatMap(message => message ? [UIColumn(
+      caption(speakerName(message.speaker, context.speakers)),
+      readingText(message.text, 16),
+    ).style({ gap: 3, px: 10, py: 8, borderRadius: 10, bgColor: ink.lavender }).named("source-citation")] : []),
+    addressees.size ? caption("Адресат — " + [...addressees].join(", ")) : null,
+  ).style({ gap: 6 })
+}
+
 export function questionCard(
   question: Question, source: () => void, edit: (() => void) | undefined,
-  options: { sourceName: string; editName: string; context?: string; inline?: boolean },
+  options: { sourceName: string; editName: string; context?: string; inline?: boolean; evidence?: QuestionContext },
 ) {
   const open = isOpenQuestion(question)
   const answer = questionAnswer(question)
@@ -39,6 +55,7 @@ export function questionCard(
       UIText("↑").style({ fontSize: 17, color: ink.accent }),
     ).style({ minHeight: 44, py: 3, gap: 8, alignItems: "center",
       justifyContent: "flex-start", $pressed: { opacity: 0.72 } }).onClick(source).named(options.sourceName),
+    questionEvidence(question, options.evidence),
     answer ? UIColumn(
       UIText(open ? "Последний ответ" : "Ответ").style({
         fontSize: 13, fontWeight: 600, color: ink.accent,
@@ -53,9 +70,11 @@ export function questionCard(
   })
 }
 
-export function openAnswer(question: Question, save: (question: Question) => void) {
+export function openAnswer(question: Question, save: (question: Question) => void,
+  options: { evidence?: QuestionContext; onResolved?: () => void } = {},
+) {
   const open = isOpenQuestion(question)
-  const answer = field("Ответ", "О чём договорились?", true)
+  const answer = field("Ответ", question.askTurnIds ? "Что удалось уточнить?" : "О чём договорились?", true)
   const error = signal("")
   answer.input.style({ autofocus: true, minHeight: 92, maxHeight: 220, fontSize: 19, lineHeight: "1.5em" })
   answer.input.value = questionAnswer(question)
@@ -67,10 +86,12 @@ export function openAnswer(question: Question, save: (question: Question) => voi
     catch { error.value = "Не удалось сохранить."; return }
     answer.input.blur()
     Router.pop()
+    if (resolved) options.onResolved?.()
   }
   Router.push(page([
     heading(open ? "Ответить" : "Править ответ", 31),
     readingText(question.text, 19),
+    questionEvidence(question, options.evidence),
     answer.node,
     question.note ? caption(question.note) : null,
     action(open ? "Решить" : "Сохранить", () => apply(true)).named("save-decisions"),
@@ -87,11 +108,11 @@ export function questionFilter() {
     smallButton("Решено", () => { open.value = false }, () => !open.value)
       .style({ flexGrow: 1, flexBasis: 0 }).named("filter-solved"),
   ).style({ gap: 4, p: 3, borderRadius: 13, bgColor: ink.surface })
-  return { bar, isOpen: () => open.value }
+  return { bar, isOpen: () => open.value, select: (value: boolean) => { open.value = value } }
 }
 
 export function meetingTabs(read: () => Question[], jump: (question: Question) => void,
-  answer: (question: Question) => void, onOpen?: () => void) {
+  answer: (question: Question) => void, onOpen?: () => void, evidence?: () => QuestionContext) {
   const visible = signal(false)
   const filter = questionFilter()
   function open() {
@@ -109,11 +130,13 @@ export function meetingTabs(read: () => Question[], jump: (question: Question) =
       question, () => showSource(question), () => answer(question), {
         sourceName: open ? "open-question-source" : "solved-question-source",
         editName: open ? "answer-open-question" : "answer-solved-question",
+        evidence: evidence?.(),
       },
     )) : [caption(open ? "Открытых вопросов нет." : "Решённых вопросов нет.")]
   }).style({ gap: 12, px: 16, pt: 12, pb: "comfort-bottom" })
   return {
     visible: () => visible.value,
+    show: (openQuestions = true) => { filter.select(openQuestions); open() },
     close: () => { visible.value = false },
     bar: UIRow(
       smallButton("Диалог", () => { visible.value = false }, () => !visible.value)
