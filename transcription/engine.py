@@ -104,10 +104,45 @@ def continues_same_voice(word: Word, speaker: int, owner: int, candidates: list[
                                   and voice.end - voice.start <= 0.4 for voice in competing)
 
 
-def dialogue(words: list[Word], voices: list[Voice]) -> list[dict]:
-    turns = []
+def aligned_words(words: list[Word], voices: list[Voice]):
+    aligned = []
     active = []
     next_voice = 0
+    for word in words:
+        if not word.text.strip():
+            continue
+        while next_voice < len(voices) and voices[next_voice].start <= word.end + 0.22:
+            active.append(voices[next_voice])
+            next_voice += 1
+        active = [voice for voice in active if voice.end >= word.start - 0.22]
+        aligned.append((word, speaker_at(word, active), active.copy()))
+    return aligned
+
+
+def is_short_island(aligned, index: int, speaker: int) -> bool:
+    if not 0 < index < len(aligned) - 1:
+        return False
+    previous, previous_owner, before = aligned[index - 1]
+    word, owner, current = aligned[index]
+    following, following_owner, after = aligned[index + 1]
+    if previous_owner != speaker or following_owner != speaker or following.start - word.end > 0.35:
+        return False
+    if word.end - word.start > 0.65 or word.text.rstrip().endswith((".", "!", "?", "…")):
+        return False
+
+    def overlaps(candidate, voices, wanted):
+        return [voice for voice in voices
+                if voice.speaker == wanted and voice.start < candidate.end and voice.end > candidate.start]
+
+    # Require well-established speech on both sides of a brief competing label.
+    competing = overlaps(word, current, owner)
+    return (bool(competing) and all(voice.end - voice.start <= 0.65 for voice in competing)
+            and all(any(voice.end - voice.start >= 0.7 for voice in overlaps(candidate, voices, speaker))
+                    for candidate, voices in ((previous, before), (following, after))))
+
+
+def dialogue(words: list[Word], voices: list[Voice]) -> list[dict]:
+    turns = []
     parts = []
     length = 0
     start = end = 0.0
@@ -123,21 +158,17 @@ def dialogue(words: list[Word], voices: list[Voice]) -> list[dict]:
             turn["speakerId"] = str(speaker)
         turns.append(turn)
 
-    for word in words:
-        if not word.text.strip():
-            continue
-        while next_voice < len(voices) and voices[next_voice].start <= word.end + 0.22:
-            active.append(voices[next_voice])
-            next_voice += 1
-        active = [voice for voice in active if voice.end >= word.start - 0.22]
-        owner = speaker_at(word, active)
+    aligned = aligned_words(words, voices)
+    for index, (word, owner, active) in enumerate(aligned):
         sentence_end = parts and parts[-1].rstrip().endswith((".", "!", "?", "…"))
         too_long = length >= 700 or (length >= 280 and sentence_end)
         gap = word.start - end
         if (speaker is not None and owner is not None and owner != speaker
                 and parts and not parts[-1].rstrip().endswith((",", ";", ":", ".", "!", "?", "…"))
-                and gap <= 0.12 and continues_same_voice(word, speaker, owner, active)):
-            owner = speaker
+                and gap <= 0.12):
+            if (continues_same_voice(word, speaker, owner, active)
+                    or is_short_island(aligned, index, speaker)):
+                owner = speaker
         if parts and (owner != speaker or gap > 1.4 or (sentence_end and gap > 0.24) or too_long):
             flush()
             parts = []

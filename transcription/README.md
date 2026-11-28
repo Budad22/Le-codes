@@ -13,12 +13,14 @@ Set-Location transcription
 py -3.12 -m venv .venv
 $meetingPython = '.\.venv\Scripts\python.exe'
 & $meetingPython -m pip install -r requirements.txt
+# Для NVIDIA, если CUDA 12 и cuDNN 9 не установлены в системе:
+& $meetingPython -m pip install nvidia-cuda-runtime-cu12==12.9.79 nvidia-cublas-cu12==12.9.2.10 nvidia-cudnn-cu12==9.28.1.4
 & $meetingPython prepare_models.py
 
 $env:MEETING_ASR_TOKEN = & $meetingPython -c "import secrets; print(secrets.token_urlsafe(32))"
 $env:MEETING_ASR_DEVICE = 'cuda'
 $env:HF_HUB_DISABLE_TELEMETRY = '1'
-& $meetingPython -m uvicorn server:app --host 127.0.0.1 --port 8765 --no-access-log
+& $meetingPython start.py
 ```
 
 ### Linux
@@ -38,7 +40,7 @@ python -m uvicorn server:app --host 127.0.0.1 --port 8765 --no-access-log
 
 Скрипт подготовки проверяет SHA-256 моделей голосов. Если файлы уже проверены, загрузка не повторяется. `MEETING_MODELS` задаёт общий путь к этим моделям при подготовке и запуске.
 
-Для GPU установите CUDA 12 и cuDNN 9 согласно [инструкциям Faster Whisper](https://github.com/SYSTRAN/faster-whisper#gpu). Для запуска на CPU задайте `MEETING_ASR_DEVICE=cpu`. При первом запуске загружается модель `turbo` (~1,6 ГБ). `MEETING_ASR_MODEL` принимает имя модели или путь к локальным весам. После подготовки весов сервис может работать без доступа к Hugging Face. Запускайте один процесс Uvicorn, чтобы модели и очередь не дублировались.
+Для GPU установите CUDA 12 и cuDNN 9 согласно [инструкциям Faster Whisper](https://github.com/SYSTRAN/faster-whisper#gpu). Для запуска на CPU задайте `MEETING_ASR_DEVICE=cpu`. При первом запуске загружается модель `turbo` (~1,6 ГБ). `MEETING_ASR_MODEL` принимает имя модели или путь к локальным весам. Если отдельный сервер не может скачать веса, перенесите проверенную папку модели с другой машины, задайте её путь в `MEETING_ASR_MODEL` и установите `HF_HUB_OFFLINE=1`. После подготовки весов сервис может работать без доступа к Hugging Face. Запускайте один процесс Uvicorn, чтобы модели и очередь не дублировались.
 
 Для телефона откройте сервис через HTTPS в своей сети. Например, на сервере с [Tailscale Serve](https://tailscale.com/docs/reference/tailscale-cli/serve) выполните `tailscale serve --bg 8765` и подключите телефон к тому же tailnet. В приложении откройте **Аудио → Подключить расшифровку**, введите HTTPS-адрес и значение `MEETING_ASR_TOKEN`. Затем выберите файл или нажмите **Записать разговор → Стоп**. Дождитесь ответа и нажмите **К диалогу**.
 
