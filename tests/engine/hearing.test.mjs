@@ -58,6 +58,15 @@ test("quoted proposals and pure questions cannot become rulings or disagreement 
   assert.deepEqual(report.disagreements, [])
 })
 
+test("speaker references can be inflected and cannot name a person outside the cited pair", async () => {
+  const report = await analyzeHearing({ turns, tasks: ["disagreements"] }, async () => ({ disagreements: [
+    { turnIds: [40, 50], askTurnIds: [50], question: "Когда передали ключи по словам Говорящего 4?" },
+    { turnIds: [40, 50], askTurnIds: [50], question: "Когда передали ключи по словам Говорящего 3?" },
+  ] }))
+  assert.equal(report.rejected, 1)
+  assert.match(report.disagreements[0].question, /Допрошенный гражданин/u)
+})
+
 test("the offline hearing recap attributes requests and confirmed orders to their source", () => {
   const recap = extractHearingSummary([
     { id: 1, speakerId: "Защитник", role: "защитник", text: "Прошу отложить заседание." },
@@ -87,12 +96,38 @@ test("a long hearing keeps a short timeline and can revisit an earlier topic", a
   assert.deepEqual(report.disagreements.map(item => item.turnIds), [[1, 20]])
 })
 
+test("optional verification can remove a suggestion but cannot introduce a new pair", async () => {
+  let calls = 0
+  const report = await analyzeHearing({ turns, tasks: ["disagreements"] }, async (messages, _task, options) => {
+    calls++
+    if (calls === 1) return { disagreements: [
+      { turnIds: [20, 30], askTurnIds: [20], question: "О каком ходатайстве идёт речь?" },
+      { turnIds: [40, 50], askTurnIds: [50], question: "Когда передали ключи?" },
+    ] }
+    assert.equal(options.binary, true)
+    if (messages[1].content.includes("Прошу вызвать свидетеля.") && messages[1].content.includes("Ходатайство нужно удовлетворить.")) return "0"
+    assert.match(messages[1].content, /Ключи передали в 10:00\.[\s\S]+Ключи передали после обеда\./u)
+    return "1"
+  }, { reviewDisagreements: true })
+  assert.equal(calls, 3)
+  assert.deepEqual(report.disagreements.map(card => card.turnIds), [[40, 50]])
+})
+
 test("the hearing HTTP route uses the requested model and keeps the original evidence IDs", async t => {
+  const calls = []
   const inferHearing = hearingInference({ summaryUpstream: "http://127.0.0.1:18080",
-    disagreementUpstream: "http://127.0.0.1:18081", adapterIds: { disagreements: 1 },
+    disagreementUpstream: "http://127.0.0.1:18081", adapterIds: { disagreements: 1 }, reviewDisagreements: true,
     fetchImpl: async (url, request) => {
       assert.equal(url.href, "http://127.0.0.1:18081/v1/chat/completions")
-      assert.deepEqual(JSON.parse(request.body).lora, [{ id: 1, scale: 1 }])
+      const payload = JSON.parse(request.body)
+      if (payload.grammar) {
+        calls.push("review")
+        assert.equal(payload.grammar, 'root ::= "0" | "1"')
+        assert.equal(payload.lora, undefined)
+        return Response.json({ choices: [{ finish_reason: "stop", message: { content: "1" } }] })
+      }
+      calls.push("suggest")
+      assert.deepEqual(payload.lora, [{ id: 1, scale: 1 }])
       return Response.json({ choices: [{ finish_reason: "stop", message: { content: JSON.stringify({
         disagreements: [{ turnIds: [40, 50], askTurnIds: [50], question: "О какой передаче ключей вы говорите?" }],
       }) } }] })
@@ -109,4 +144,5 @@ test("the hearing HTTP route uses the requested model and keeps the original evi
   assert.deepEqual(await response.json(), { summary: [], rejected: 0, disagreements: [
     { turnIds: [40, 50], askTurnIds: [50], question: "О какой передаче ключей вы говорите?" },
   ] })
+  assert.deepEqual(calls, ["suggest", "review"])
 })

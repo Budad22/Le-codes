@@ -2,19 +2,24 @@ import { appendFile, readFile } from "node:fs/promises"
 import { parseArgs } from "node:util"
 import { hearingInference } from "../../../engine/remote/meeting-server.mjs"
 import { cases as examples } from "./cases.mjs"
+import { blindReviewCases, reviewCases } from "./review-cases.mjs"
 
 const { values } = parseArgs({ options: {
   output: { type: "string" }, upstream: { type: "string", default: "http://127.0.0.1:18080" },
   cases: { type: "string" }, summaryAdapter: { type: "string" }, disagreementAdapter: { type: "string" },
-  task: { type: "string" }, reportOnly: { type: "boolean" },
+  suite: { type: "string", default: "primary" },
+  task: { type: "string" }, reportOnly: { type: "boolean" }, review: { type: "boolean" },
 } })
 if (!values.output) throw Error("Provide --output with a JSONL path")
-const cases = values.cases ? JSON.parse(await readFile(values.cases, "utf8")) : examples
+const suites = { primary: examples, review: reviewCases, blind: blindReviewCases }
+if (!Object.hasOwn(suites, values.suite)) throw Error("Choose primary, review or blind")
+const cases = values.cases ? JSON.parse(await readFile(values.cases, "utf8")) : suites[values.suite]
 const tasks = values.task ? [values.task] : ["summary", "disagreements"]
 const adapterIds = {}
 if (values.summaryAdapter != null) adapterIds.summary = Number(values.summaryAdapter)
 if (values.disagreementAdapter != null) adapterIds.disagreements = Number(values.disagreementAdapter)
-const infer = hearingInference({ summaryUpstream: values.upstream, disagreementUpstream: values.upstream, adapterIds })
+const infer = hearingInference({ summaryUpstream: values.upstream, disagreementUpstream: values.upstream, adapterIds,
+  reviewDisagreements: values.review })
 const existing = await readFile(values.output, "utf8").catch(error => {
   if (error.code !== "ENOENT") throw error
   return ""

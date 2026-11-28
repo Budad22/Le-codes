@@ -5,9 +5,14 @@ const roles = new Set(["судья", "секретарь", "истец", "отв
   "свидетель", "эксперт", "специалист", "переводчик", "прокурор", "подсудимый", "защитник", "потерпевший"])
 const tasks = new Set(Object.keys(prompts))
 const sentenceSegmenter = new Intl.Segmenter("ru", { granularity: "sentence" })
+const speakerReference = /говорящ(?:ий|его|ему|им|ем|ая|ей|ую)\s+(\d+)(?!\d)/giu
 const summaryLimit = 14
 const summaryPriority = { "решение суда": 5, "ходатайство": 4, "ход заседания": 3,
   "доказательство": 2, "показания": 2, "объяснения": 1 }
+const reviewInstruction = "Оцени две реплики как утверждения A и Б об обстоятельствах. Выбери цифру. " +
+  "0 — оба могут быть истинными одновременно или спор не установлен. 1 — об одном событии и одном признаке они говорят противоположное. " +
+  "Слова «не меньше пяти» не спорят с «семь». Утро и вечер могут описывать разные моменты. " +
+  "«Кажется, дверь была закрыта» и «дверь была закрыта» совместимы. Ответь 0 или 1."
 
 export function hearingInput(body) {
   if (!Array.isArray(body?.turns) || body.turns.length < 1 || body.turns.length > 3000) {
@@ -156,17 +161,19 @@ function facts(value) {
   return value.match(/\d+(?:[.,:/-]\d+)*/gu)?.map(n => n.replaceAll(",", ".")) ?? []
 }
 
-function groundedText(text, sources) {
+function groundedText(text, sources, labels) {
   if (typeof text !== "string" || !text.trim() || text.length > 650) return false
+  const speakers = new Set(sources.map(turn => labels.get(turn.speakerId)))
+  if ([...text.matchAll(speakerReference)].some(match => !speakers.has(`Говорящий ${match[1]}`))) return false
   const allowed = new Set(sources.flatMap(turn => facts(turn.text)))
-  return facts(text.replace(/Говорящий \d+/gu, "")).every(value => allowed.has(value))
+  return facts(text.replace(speakerReference, "")).every(value => allowed.has(value))
 }
 
-function suggestedSummary(item, byId) {
+function suggestedSummary(item, byId, labels) {
   const ids = idsOf(item?.turnIds, byId, 1, 5)
   if (!ids || !kinds.has(item.kind)) return undefined
   const sources = ids.map(id => byId.get(id))
-  if (!groundedText(item.text, sources)) return undefined
+  if (!groundedText(item.text, sources, labels)) return undefined
   const reportsDecision = /^(?:суд|председательствующий)\s+(?:постановил|определил|решил|удовлетворил|отказал|назначил|отложил|приобщил)/iu
   if ((item.kind === "решение суда" || reportsDecision.test(item.text.trim())) &&
       !sources.some(source => source.role === "судья" && !questionOnly(source.text))) return undefined
@@ -178,13 +185,13 @@ function questionOnly(text) {
     [...sentenceSegmenter.segment(text)].every(({ segment }) => segment.trimEnd().endsWith("?"))
 }
 
-function suggestedQuestion(item, byId) {
+function suggestedQuestion(item, byId, labels) {
   const ids = idsOf(item?.turnIds, byId, 2, 2)
   if (!ids) return undefined
   const sources = ids.map(id => byId.get(id))
   if (sources.some(source => questionOnly(source.text))) return undefined
   const requested = idsOf(item.askTurnIds, new Map(sources.map(turn => [turn.id, turn])), 1, 2)
-  if (!requested || !groundedText(item.question, sources) || !/^[^?\r\n]+\?$/u.test(item.question.trim())) return undefined
+  if (!requested || !groundedText(item.question, sources, labels) || !/^[^?\r\n]+\?$/u.test(item.question.trim())) return undefined
   const targetIds = new Set()
   const askTurnIds = requested.filter(id => {
     const speaker = byId.get(id).speakerId
@@ -200,17 +207,39 @@ export function hearingMessages(turns, task, labels = speakerLabels(turns)) {
     { role: "user", content: turns.map(turn => line(turn, labels)).join("\n") }]
 }
 
-export function hearingItems(raw, turns, task) {
-  const object = typeof raw === "string"
+function readModelObject(raw) {
+  return typeof raw === "string"
     ? JSON.parse(raw.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/iu, "$1")) : raw
+}
+
+export function hearingItems(raw, turns, task, labels = speakerLabels(turns)) {
+  const object = readModelObject(raw)
   if (!Array.isArray(object?.[task])) throw Error("Модель не вернула запрошенный список")
   const byId = new Map(turns.map(turn => [turn.id, turn]))
   const convert = task === "summary" ? suggestedSummary : suggestedQuestion
-  const items = object[task].map(item => convert(item, byId)).filter(Boolean)
+  const items = object[task].map(item => convert(item, byId, labels)).filter(Boolean)
   return { items, rejected: object[task].length - items.length }
 }
 
-export async function analyzeHearing(body, complete) {
+export function restoreHearingSpeakers(text, names) {
+  return text.replace(speakerReference, (reference, number) => names.get(`Говорящий ${number}`) ?? reference)
+}
+
+async function reviewQuestions(turns, items, complete) {
+  const byId = new Map(turns.map(turn => [turn.id, turn]))
+  const supported = []
+  for (const item of items) {
+    const [left, right] = item.turnIds.map(id => byId.get(id))
+    const instruction = [{ role: "system", content: reviewInstruction },
+      { role: "user", content: `А (${left.role ?? "участник"}): ${left.text}\nБ (${right.role ?? "участник"}): ${right.text}` }]
+    const label = await complete(instruction, "disagreements", { binary: true })
+    if (label === "1") supported.push(item)
+    else if (label !== "0") throw Error("Модель не вернула проверку двух реплик")
+  }
+  return supported
+}
+
+export async function analyzeHearing(body, complete, { reviewDisagreements = false } = {}) {
   const input = hearingInput(body)
   const labels = speakerLabels(input.turns)
   const positions = new Map(input.turns.map((turn, index) => [turn.id, index]))
@@ -223,10 +252,13 @@ export async function analyzeHearing(body, complete) {
     for (const window of windows) {
       const turns = task === "disagreements" && byTerm
         ? [...earlierEvidence(window, input.turns, positions, byTerm), ...window] : window
-      const raw = await complete(hearingMessages(turns, task, labels), task)
-      const { items, rejected } = hearingItems(raw, turns, task)
+      const messages = hearingMessages(turns, task, labels)
+      const raw = await complete(messages, task)
+      const { items, rejected } = hearingItems(raw, turns, task, labels)
       report.rejected += rejected
-      for (const item of items) {
+      const verified = task === "disagreements" && reviewDisagreements && items.length
+        ? await reviewQuestions(turns, items, complete) : items
+      for (const item of verified) {
         item.turnIds.sort((a, b) => positions.get(a) - positions.get(b))
         const key = JSON.stringify([item.kind, item.turnIds])
         if (!unique.has(key)) unique.set(key, item)
@@ -236,7 +268,7 @@ export async function analyzeHearing(body, complete) {
     report[task] = [...unique.values()].sort((a, b) => positions.get(a.turnIds[0]) - positions.get(b.turnIds[0]))
     if (task === "summary") report[task] = conciseSummary(report[task])
     for (const item of report[task]) {
-      item[field] = item[field].replace(/Говорящий \d+/gu, label => names.get(label) ?? label)
+      item[field] = restoreHearingSpeakers(item[field], names)
     }
   }
   return report

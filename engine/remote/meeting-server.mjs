@@ -44,17 +44,18 @@ export function meetingInference({ upstream, adapterIds = {}, fetchImpl = fetch 
   }, { selector: true, topicVerifier: adapterIds.topicPair != null, includeResolved: true })
 }
 
-export function hearingInference({ summaryUpstream, disagreementUpstream, adapterIds = {}, fetchImpl = fetch }) {
+export function hearingInference({ summaryUpstream, disagreementUpstream, adapterIds = {}, reviewDisagreements = false, fetchImpl = fetch }) {
   const endpoints = { summary: localEndpoint(summaryUpstream), disagreements: localEndpoint(disagreementUpstream) }
   if (Object.entries(adapterIds).some(([task, id]) => !Object.hasOwn(endpoints, task) || !Number.isSafeInteger(id) || id < 0)) {
     throw Error("Configure numeric adapter IDs for summary or disagreements")
   }
-  return (input, signal) => analyzeHearing(input, async (messages, task) => {
-    const adapter = adapterIds[task]
+  return (input, signal) => analyzeHearing(input, async (messages, task, { binary: review = false } = {}) => {
+    const adapter = review ? undefined : adapterIds[task]
     const response = await fetchImpl(endpoints[task], {
       method: "POST", headers: { "Content-Type": "application/json" }, signal,
-      body: JSON.stringify({ messages, temperature: 0, max_tokens: 768,
-        response_format: { type: "json_object" }, chat_template_kwargs: { enable_thinking: false },
+      body: JSON.stringify({ messages, temperature: 0, max_tokens: review ? 8 : 768,
+        ...(review ? { grammar: binary } : { response_format: { type: "json_object" } }),
+        chat_template_kwargs: { enable_thinking: false },
         ...(adapter != null ? { lora: [{ id: adapter, scale: 1 }] } : {}) }),
     })
     if (!response.ok) throw Error("Hearing inference failed")
@@ -62,8 +63,8 @@ export function hearingInference({ summaryUpstream, disagreementUpstream, adapte
     if (choice?.finish_reason !== "stop" || typeof choice.message?.content !== "string") {
       throw Error("Hearing inference returned an incomplete response")
     }
-    return choice.message.content
-  })
+    return review ? choice.message.content.trim() : choice.message.content
+  }, { reviewDisagreements })
 }
 
 export function meetingServer({ token, infer, inferHearing, tls }) {
@@ -138,6 +139,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const infer = meetingInference({ upstream, adapterIds })
   const inferHearing = hearingInference({ summaryUpstream: process.env.HEARING_SUMMARY_UPSTREAM ?? upstream,
     disagreementUpstream: process.env.HEARING_DISAGREEMENTS_UPSTREAM ?? upstream,
+    reviewDisagreements: process.env.HEARING_VERIFY_DISAGREEMENTS === "1",
     adapterIds: JSON.parse(process.env.HEARING_ADAPTERS ?? "{}") })
   const port = Number(process.env.MEETING_API_PORT ?? 18740)
   const host = process.env.MEETING_API_BIND ?? "127.0.0.1"

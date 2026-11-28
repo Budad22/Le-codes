@@ -1,5 +1,5 @@
 import { maxTranscriptBytes } from "../../../../engine/remote/meeting-protocol.mjs"
-import { hearingInput, hearingItems } from "../../../../engine/hearing/analysis.mjs"
+import { hearingInput, hearingItems, restoreHearingSpeakers } from "../../../../engine/hearing/analysis.mjs"
 
 export async function loadRemoteMeeting() {
   const response = await fetch("./remote-config.json", { cache: "no-store" })
@@ -34,6 +34,6 @@ export async function analyzeRemotely(endpoint, key, turns, task, signal) {
   const names = new Map([...labels].map(([name, label]) => [label, name]))
   const items = hearingItems(report, input.turns, task).items
   const field = task === "summary" ? "text" : "question"
-  for (const item of items) item[field] = item[field].replace(/Говорящий \d+/gu, label => names.get(label) ?? label)
+  for (const item of items) item[field] = restoreHearingSpeakers(item[field], names)
   return { [task]: items }
 }
