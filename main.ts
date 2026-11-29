@@ -11,25 +11,34 @@ import { audioInput } from "./src/ui/audio-input"
 import { openHearingServerSettings } from "./src/ui/analysis-settings"
 import { transcriptDraft } from "./src/ui/transcript-draft"
 import { meetingTabs, messageSelection, openAnswer, openMessageEditor, smallButton, speakerName, timeline } from "./src/ui/dialogue"
-import { chooseFolders, folderLabels, historyWritable, journalSections, saveMeeting } from "./src/ui/journal"
+import { chooseFolders, existingFolder, folderLabels, historyWritable, journalSections, saveMeeting } from "./src/ui/journal"
 import { action, caption, demoRow, field, frame, heading, homeIntro, ink, landscapeKeyboard, page } from "./src/ui/notebook"
 
 let sequence = 0
 
-function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?: string, browseExamples = false) {
+function newMeetingIdentity() {
+  const now = new Date()
+  return {
+    id: now.getTime() + "-" + (++sequence),
+    date: [String(now.getDate()).padStart(2, "0"), String(now.getMonth() + 1).padStart(2, "0"), now.getFullYear()].join("."),
+  }
+}
+
+const nextId = () => "turn-" + Date.now() + "-" + (++sequence)
+
+function analyzeMessages(messages: Message[], revision: number) {
+  const source = dialogueForReview(messages)
+  return analyzeExample(source, revision) ?? analyzeHearingLocally(source, revision)
+}
+
+function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?: string) {
   const messages = signal<Message[]>(initial?.messages ?? [])
   const questions = signal<Question[]>(initial?.questions ?? [])
   const names = signal<[string, string]>(initial?.speakers ?? ["", ""])
   const speaker = signal<Speaker>(0)
   const folders = signal(initial?.folders ?? (sourceFolder ? [sourceFolder] : []))
   const feedback = signal("")
-  const title = signal(initial?.title ?? "")
-  const date = new Date()
-  const dateLabel = initial?.date ?? [
-    String(date.getDate()).padStart(2, "0"), String(date.getMonth() + 1).padStart(2, "0"), date.getFullYear(),
-  ].join(".")
-  const id = initial?.id ?? date.getTime() + "-" + (++sequence)
-  const nextId = () => "turn-" + Date.now() + "-" + (++sequence)
+  const { id, date } = initial ?? newMeetingIdentity()
   let summary = initial?.summary ?? ""
   let summaryPoints = initial?.summaryPoints
   let summaryVersion = initial?.summaryVersion
@@ -46,7 +55,7 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
   }, force = false) {
     if (!draft.messages.length && !stored && !force) return
     const entry: Entry = {
-      id, date: dateLabel, title: title.value || "Заседание от " + dateLabel,
+      id, date, title: initial?.title || "Заседание от " + date,
       ...draft, speakers: names.value, folders: folders.value, audioName: audioName.value,
       exampleAudioId: exampleAudioId.value,
     }
@@ -194,9 +203,7 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
   }
 
   function saveReview(next: Message[], currentRevision: number) {
-    const source = dialogueForReview(next)
-    const report = analyzeExample(source, currentRevision) ?? analyzeHearingLocally(source, currentRevision)
-    return apply(report, next)
+    return apply(analyzeMessages(next, currentRevision), next)
   }
 
   function review() {
@@ -239,62 +246,6 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
     else Router.push(audioScreen)
   }
 
-  function loadExample(index: number) {
-    if (messages.value.length || input.value.trim()) return
-    const example = examples[index]
-    const previousTitle = title.value
-    const previousNames = names.value
-    const previousRecording = exampleAudioId.value
-    title.value = example.title
-    names.value = example.speakers
-    exampleAudioId.value = example.id
-    const next = example.lines.map(([slot, text], i) => ({
-      id: "example-" + index + "-" + i, speaker: slot, text,
-    }))
-    if (saveReview(next, revision + 1)) Router.pop()
-    else {
-      title.value = previousTitle
-      names.value = previousNames
-      exampleAudioId.value = previousRecording
-      toast("Не удалось сохранить пример.")
-    }
-  }
-
-  function showExamples() {
-    const playing = signal<number | null>(null)
-    let player: AudioPlayer | undefined
-    function stop() {
-      const active = player
-      player = undefined
-      active?.stop()
-      playing.value = null
-    }
-    function play(index: number) {
-      const wasPlaying = playing.value === index
-      stop()
-      if (wasPlaying) return
-      try {
-        const active = new AudioPlayer(examples[index].audio)
-        player = active
-        playing.value = index
-        active.addEventListener("completed", () => { if (player === active) stop() })
-        active.play()
-      } catch {
-        stop()
-        toast("Не удалось воспроизвести аудио.")
-      }
-    }
-    Router.push(page([
-      heading("Примеры"),
-      caption("Фрагменты реальных заседаний с диалогом и вопросами."),
-      ...examples.map((example, index) => UIColumn(
-        demoRow(example.title, () => loadExample(index)).named("example-" + index),
-        smallButton(() => playing.value === index ? "Остановить" : "Слушать запись", () => play(index))
-          .style({ alignSelf: "flex-start" }).named("example-audio-" + index),
-      ).style({ gap: 5 })),
-    ], () => Router.pop()).onClose(stop))
-  }
-
   const answer = (question: Question) => openAnswer(question, updated => {
     if (!saveQuestions(questions.value.map(item => item.id === updated.id ? updated : item))) throw new Error("save_failed")
   }, {
@@ -323,7 +274,7 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
 
   const topAction = { flexGrow: 1, flexShrink: 0, px: 3 } as const
 
-  const screen = frame(UIColumn(
+  return frame(UIColumn(
     UIColumn(
       UIColumn(
         UIText(initial ? "Правка заседания" : "Новое заседание").style({
@@ -366,11 +317,6 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
       }),
     ).style({ $landscape: { flexDirection: "row", flexWrap: "wrap", px: 12, py: 5, gap: 8 } }),
     selection.toolbar,
-    UIColumn(() => messages.value.length ? [] : [
-      smallButton("Открыть пример", showExamples).named("open-examples"),
-    ]).style({ px: 16, pt: 7, alignItems: "flex-start",
-      display: () => tabs.questionsOpen() || landscapeKeyboard.value ? "none" : "flex",
-    }),
     tabs.pager,
     UIColumn(() => {
       const status = feedback.value || audio.liveStatus()
@@ -394,21 +340,71 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
     }).named("message-composer"),
   ).style({ flexGrow: 1, flexShrink: 1, flexBasis: 0 }), back,
   () => tabs.fromQuestion() ? "К вопросам" : tabs.questionsOpen() ? "К диалогу" : "Назад")
-  return browseExamples ? screen.onOpen(() => {
-    if (!browseExamples) return
-    browseExamples = false
-    setTimeout(() => { if (Router.current === screen) showExamples() }, 0)
-  }) : screen
+}
+
+function showExamples(processing?: MeetingProcessing) {
+  const playing = signal<number | null>(null)
+  let player: AudioPlayer | undefined
+  function stop() {
+    const active = player
+    player = undefined
+    active?.stop()
+    playing.value = null
+  }
+  function play(index: number) {
+    const wasPlaying = playing.value === index
+    stop()
+    if (wasPlaying) return
+    try {
+      const active = new AudioPlayer(examples[index].audio)
+      player = active
+      playing.value = index
+      active.addEventListener("completed", () => { if (player === active) stop() })
+      active.play()
+    } catch {
+      stop()
+      toast("Не удалось воспроизвести аудио.")
+    }
+  }
+  function loadExample(index: number) {
+    if (Router.current !== picker) return
+    const example = examples[index]
+    const messages = example.lines.map(([speaker, text], i) => ({ id: "example-" + index + "-" + i, speaker, text }))
+    const report = analyzeMessages(messages, 1)
+    const entry: Entry = {
+      ...newMeetingIdentity(), title: example.title, speakers: example.speakers, messages,
+      folders: [existingFolder("Примеры") ?? "Примеры"], exampleAudioId: example.id,
+      questions: reconcileReviewQuestions(report, messages, [], nextId),
+      revision: report.revision, summary: report.summary, summaryPoints: report.summaryPoints, summaryVersion: hearingSummaryVersion,
+    }
+    try {
+      saveMeeting(entry)
+    } catch {
+      toast("Не удалось сохранить пример.")
+      return
+    }
+    Router.replace(compose(entry, processing))
+  }
+
+  const picker = page([
+    heading("Примеры"),
+    caption("Фрагменты реальных заседаний с диалогом и вопросами."),
+    ...examples.map((example, index) => UIColumn(
+      demoRow(example.title, () => loadExample(index)).named("example-" + index),
+      smallButton(() => playing.value === index ? "Остановить" : "Слушать запись", () => play(index))
+        .style({ alignSelf: "flex-start" }).named("example-audio-" + index),
+    ).style({ gap: 5 })),
+  ], () => Router.pop()).onClose(stop)
+  Router.push(picker)
 }
 
 function startApp(processing?: MeetingProcessing) {
   Router.init(page([
     homeIntro(),
     historyWritable() ? action("Новое заседание", () => Router.push(compose(undefined, processing))).named("new-meeting") : null,
-    historyWritable() ? demoRow("Открыть пример", () => Router.push(compose(undefined, processing, undefined, true)))
-      .named("home-examples") : null,
     ...journalSections(entry => Router.push(compose(entry, processing)),
       folder => Router.push(compose(undefined, processing, folder))),
+    historyWritable() ? demoRow("Открыть пример", () => showExamples(processing)).named("home-examples") : null,
   ]))
 }
 

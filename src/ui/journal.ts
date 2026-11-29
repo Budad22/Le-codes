@@ -46,6 +46,10 @@ export const folderLabel = (folder?: string) =>
 export const folderLabels = (names: string[]) => names.length ? names.map(folderLabel).join(", ") : inbox
 type EditMeeting = (entry: Entry) => void
 
+export function existingFolder(name: string) {
+  return journal.value.folders.find(folder => folder.toLowerCase() === name.toLowerCase())
+}
+
 function update(next: Journal) {
   if (!historyWritable()) throw new Error("История доступна только для чтения.")
   try {
@@ -159,8 +163,7 @@ export function chooseFolders(select?: (folders: string[]) => void, initial: str
       error.value = "Название «Без папки» уже используется."
       return
     }
-    const existing = names.value.find(folder => folder.toLowerCase() === value.toLowerCase())
-    if (existing) {
+    if (existingFolder(value)) {
       error.value = "Папка с таким названием уже есть."
       return
     }

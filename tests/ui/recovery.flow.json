@@ -3,7 +3,7 @@
   "clients": { "phone": {} },
   "steps": [
     { "client": "phone", "tap": "new-meeting" },
-    { "client": "phone", "tap": "send-message", "expect": { "node": "open-examples" } },
+    { "client": "phone", "tap": "send-message", "expect": { "node": "chat-input", "notText": "Открыть пример" } },
     { "client": "phone", "tap": "open-review", "expect": { "text": "Добавьте реплику." } },
     { "client": "phone", "tap": "open-audio-input" },
     { "client": "phone", "pick": "../fixtures/audio/empty.mp3", "tap": "import-audio",

@@ -110,7 +110,7 @@
     { "tap": "audio-transcriptions-tab", "expect": { "text": "Открыть черновик" } },
     { "tap": "open-transcript-draft", "expect": { "text": "Эту правку нужно отбросить." } },
     { "tap": "screen-back" },
-    { "tap": "screen-back", "expect": { "text": "Открыть пример", "notText": "Эту правку нужно отбросить." } },
+    { "tap": "screen-back", "expect": { "node": "chat-input", "notText": "Эту правку нужно отбросить." } },
     { "tap": "open-audio-input", "expect": { "text": "Открыть черновик" } },
     { "pick": "../fixtures/audio/witness-motion.mp3", "tap": "import-audio",
       "expect": { "text": "Подрядчик подписал акт в 18:40.", "notText": "Эту правку нужно отбросить." }, "timeout": 10000 },

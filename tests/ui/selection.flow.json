@@ -1,8 +1,10 @@
 {
   "name": "Link a question to several messages",
   "steps": [
-    { "tap": "new-meeting" },
-    { "tap": "open-examples" },
+    { "tap": "new-folder" },
+    { "type": "folder-name", "text": "примеры" },
+    { "tap": "use-folder-name" },
+    { "tap": "home-examples" },
     { "tap": "example-0", "expect": { "notNode": "select-messages" } },
     { "scroll": "dialogue", "by": -350 },
     { "tap": "message-example-0-6", "expect": { "node": "message-menu", "notNode": "question-from-selection" } },
@@ -17,7 +19,8 @@
     { "tap": "screen-back" },
     { "tap": "open-questions", "expect": { "text": "Когда продолжится заседание?" } },
     { "tap": "screen-back" },
-    { "tap": "unfiled-folder" },
+    { "expect": { "notNode": "journal-folder-2" } },
+    { "tap": "journal-folder-1", "expect": { "text": "Уточнение по аккаунтам" } },
     { "tap": "folder-entry", "expect": { "notNode": "select-messages" } },
     { "scroll": "dialogue", "by": 550 },
     { "hold": "message-example-0-6", "ms": 700,
