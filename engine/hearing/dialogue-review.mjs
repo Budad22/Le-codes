@@ -3,6 +3,7 @@ import { supportedReceiptQuantity, supportedRestraintCause } from "./summary-evi
 const windowChars = 8000
 const sentences = new Intl.Segmenter("ru", { granularity: "sentence" })
 const correction = /^(?:я\s+)?(?:оговорился|оговорилась|поправлюсь|исправлюсь)[,.!…\s]+/iu
+const technical = /^(?:(?:так|ну|подождите)[,\s]+)*(?:одну секунду|секунду|минуточку|подождите|(?:хорошо\s+)?меня\s+(?:хорошо\s+)?слышно|проверка связи|здравствуйте|добрый (?:день|вечер))[.!?,…\s]*$/iu
 export const reviewSchema = {
   type: "object",
   properties: {
@@ -56,13 +57,14 @@ function windows(items) {
 const normalized = text => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()
 const numbers = text => text.match(/\d+/gu) ?? []
 
-function withoutSupersededSentences(turn) {
+function cleanTurn(turn) {
   const kept = []
   for (const { segment } of sentences.segment(turn.text)) {
     const text = segment.trim()
+    if (!text || technical.test(text)) continue
     const revised = text.replace(correction, "").trim()
     if (revised && text !== revised && kept.length) kept.pop()
-    if (text) kept.push(revised || text)
+    kept.push(revised || text)
   }
   return { ...turn, text: kept.join(" ") }
 }
@@ -100,7 +102,8 @@ function decode(raw, sources) {
 }
 
 export async function reviewDialogue(turns, complete) {
-  const dialogue = turns.map(withoutSupersededSentences)
+  const dialogue = turns.map(cleanTurn).filter(turn => turn.text)
+  if (!dialogue.length) return { summary: "Участники поздоровались или проверили связь.", questions: [] }
   async function review(material, sources, context) {
     const messages = [
       { role: "system", content: system },

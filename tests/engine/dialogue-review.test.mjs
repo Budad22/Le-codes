@@ -72,3 +72,16 @@ test("a correction supersedes the old statement while keeping its evidence link"
   })
   assert.match(result.summary, /шесть тысяч/u)
 })
+
+test("connection checks are skipped without dropping meaningful neighboring speech", async () => {
+  const turns = [
+    { id: 1, speakerId: "А", text: "Так, секунду. Подождите, меня слышно?" },
+    { id: 2, speakerId: "Б", text: "Меня слышно? Подлинник находится в архиве." },
+  ]
+  const report = await reviewDialogue(turns, async messages => {
+    assert.deepEqual(JSON.parse(messages[1].content.split("\n")[0]).turns,
+      [{ ...turns[1], text: "Подлинник находится в архиве." }])
+    return JSON.stringify({ summary: "Подтвердили, что подлинник находится в архиве.", questions: [] })
+  })
+  assert.match(report.summary, /архиве/u)
+})
