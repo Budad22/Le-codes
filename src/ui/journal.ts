@@ -2,6 +2,7 @@ import { protocolScreen } from "./protocol"
 import { openHearingServerSettings } from "./analysis-settings"
 import { audioFiles } from "./audio-files"
 import { modelRecapVersion } from "../meeting/recap"
+import type { ModelReview } from "../meeting/recap"
 import { removeMeetingAudio } from "../meeting/audio-attachments"
 import { exampleRecording } from "../meeting/examples"
 import { loadHistory, persistHistory } from "../meeting/history"
@@ -238,23 +239,24 @@ function showEntry(entry: Entry, edit: EditMeeting, startAt?: Question) {
   function openProtocol() {
     more.value = false
     const item = current.value
-    if (historyWritable() && !item.summary && item.messages.length) {
-      const analysis = analyzeHearingLocally(dialogueForReview(item.messages), item.revision ?? 1)
+    function withReview(item: Entry, review: ModelReview, version: number) {
       let sequence = item.questions.length
       const nextId = () => {
         let id = "review-" + (++sequence)
         while (item.questions.some(question => question.id === id)) id = "review-" + (++sequence)
         return id
       }
-      const questions = reconcileReviewQuestions(analysis, item.messages, item.questions, nextId)
-      try { saveMeeting({ ...item, questions, summary: analysis.summary, summaryVersion: hearingSummaryVersion }) }
+      const questions = reconcileReviewQuestions(review, item.messages, item.questions, nextId)
+      try { saveMeeting({ ...item, questions, summary: review.summary, summaryVersion: version }) }
       catch { toast("Не удалось сохранить протокол.") }
     }
-    Router.push(protocolScreen(() => current.value, answer, summary => {
+    if (historyWritable() && item.summaryVersion !== hearingSummaryVersion && item.summaryVersion !== modelRecapVersion && item.messages.length) {
+      withReview(item, analyzeHearingLocally(dialogueForReview(item.messages), item.revision ?? 1), hearingSummaryVersion)
+    }
+    Router.push(protocolScreen(() => current.value, answer, review => {
       const latest = journal.value.entries.find(saved => saved.id === entry.id)
       if (!latest || !historyWritable()) return
-      try { saveMeeting({ ...latest, summary, summaryVersion: modelRecapVersion }) }
-      catch { toast("Не удалось сохранить пересказ.") }
+      withReview(latest, review, modelRecapVersion)
     }, questions => {
       const latest = journal.value.entries.find(saved => saved.id === entry.id)
       if (!latest) return false

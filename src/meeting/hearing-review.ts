@@ -1,9 +1,9 @@
 import type { Analysis, Turn } from "../contracts/meeting-engine"
 import type { Message, Question } from "./dialogue"
 
-import { summarizeHearing } from "./hearing-summary"
+import { findOpenChoices, summarizeHearing } from "./hearing-summary"
 
-export const hearingSummaryVersion = 3
+export const hearingSummaryVersion = 4
 const uncertain = /(?:не помню|не уверен|не могу (?:сказать|вспомнить|подтвердить)|не удалось (?:установить|подтвердить)|(?:нужно|надо|предстоит) (?:проверить|уточнить|сверить)|возможно|показалось|оспарива|возража|противореч|не соглас)/iu
 const ignored = new Set(["сегодня", "заседание", "утверждает", "сказал", "сообщил", "однако", "проверя", "просматрива", "который"])
 
@@ -35,7 +35,7 @@ function matchValues(text: string, { pattern, normalize }: (typeof facts)[number
 }
 
 export function reconcileReviewQuestions(
-  analysis: Analysis,
+  analysis: Pick<Analysis, "questions">,
   next: readonly Message[],
   previous: readonly Question[],
   nextId: () => string,
@@ -119,6 +119,13 @@ export function findLocalHearingDisagreements(turns: readonly Turn[]) {
 export function analyzeHearingLocally(turns: readonly Turn[], revision: number): Analysis {
   const rows = reviewRows(turns)
   const { conflicts, questions, covered } = findConflicts(rows)
+  const choices = findOpenChoices(rows.map(row => row.turn))
+  for (const { turnIds, question } of choices) {
+    if (questions.length === 6) break
+    if (turnIds.some(id => covered.has(id))) continue
+    questions.push({ turnIds, topic: "Выбор", question })
+    turnIds.forEach(id => covered.add(id))
+  }
   for (const [index, row] of rows.entries()) {
     if (questions.length === 6) break
     if (covered.has(row.turn.id)) continue
@@ -141,7 +148,7 @@ export function analyzeHearingLocally(turns: readonly Turn[], revision: number):
 
   return {
     revision,
-    ...summarizeHearing(rows.map(row => row.turn), conflicts),
+    ...summarizeHearing(rows.map(row => row.turn), conflicts, choices),
     questions,
   }
 }

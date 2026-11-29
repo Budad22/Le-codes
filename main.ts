@@ -2,6 +2,7 @@ import { analyzeExample, exampleRecording, examples } from "./src/meeting/exampl
 import { analyzeHearingLocally, hearingSummaryVersion, reconcileReviewQuestions } from "./src/meeting/hearing-review"
 import { protocolScreen } from "./src/ui/protocol"
 import { modelRecapVersion } from "./src/meeting/recap"
+import type { ModelReview } from "./src/meeting/recap"
 import { dialogueForReview, dialogueFromAudio, removeDialogueMessages, updateDialogueMessage } from "./src/meeting/dialogue"
 import type { Message, Question, Speaker } from "./src/meeting/dialogue"
 import type { Analysis, MeetingProcessing } from "./src/contracts/meeting-engine"
@@ -75,10 +76,13 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
 
   const readProtocol = () => ({ messages: messages.value, questions: questions.value, speakers: names.value,
     summary, summaryVersion })
-  function saveModelRecap(text: string) {
-    summary = text
+  function saveModelRecap(review: ModelReview) {
+    const next = reconcileReviewQuestions(review, messages.value, questions.value, nextId)
+    try { store({ messages: messages.value, questions: next, summary: review.summary, summaryVersion: modelRecapVersion, revision }) }
+    catch { toast("Не удалось сохранить протокол."); return }
+    summary = review.summary
     summaryVersion = modelRecapVersion
-    persist()
+    questions.value = next
   }
   function saveQuestions(next: Question[]) {
     try { store({ messages: messages.value, questions: next, summary, summaryVersion, revision }) }

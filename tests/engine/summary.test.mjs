@@ -127,3 +127,21 @@ test("a single unstructured statement and a single question each produce a usefu
   assert.deepEqual(question.summaryTurnIds, ["q"])
   assert.doesNotMatch(summarizeHearing([{ id: "ok", text: "Да." }], []).summary, /мало сведений/u)
 })
+
+test("the native protocol combines two preferences into an open decision without a written question", async () => {
+  const { findOpenChoices, summarizeHearing } = await import("../../src/meeting/hearing-summary.ts")
+  const turns = [
+    { id: "pizza", speakerId: "0", text: "Хоч упиццы" },
+    { id: "rolls", speakerId: "1", text: "Хочу роллы" },
+  ]
+  const [choice] = findOpenChoices(turns)
+  assert.deepEqual(choice.turnIds, ["pizza", "rolls"])
+  assert.equal(choice.question, "Что в итоге закажут участники?")
+  const report = summarizeHearing(turns, [])
+  assert.match(report.summary, /Участники хотят поесть.*пиццы.*роллы/u)
+  assert.doesNotMatch(report.summary, /упиццы|^Хочу роллы/mu)
+  assert.deepEqual(report.summaryTurnIds, ["pizza", "rolls"])
+  const resolved = [...turns, { id: "decision", speakerId: "0", text: "Договорились, каждый выбрал своё." }]
+  assert.deepEqual(findOpenChoices(resolved), [])
+  assert.deepEqual(findOpenChoices([turns[0], { ...turns[1], text: "Хочу перенести звонок." }]), [])
+})

@@ -3,7 +3,8 @@ import type { Message, Question } from "../meeting/dialogue"
 import { analyzeExample } from "../meeting/examples"
 import { analyzeHearingLocally, findLocalHearingDisagreements, hearingSummaryVersion } from "../meeting/hearing-review"
 import { findHearingDisagreements, mergeHearingFindings, readHearingServer } from "../meeting/hearing-analysis"
-import { modelRecapVersion, summarizeWithModel } from "../meeting/recap"
+import { modelRecapVersion, reviewWithModel } from "../meeting/recap"
+import type { ModelReview } from "../meeting/recap"
 import { questionCard, smallButton, timeline } from "./dialogue"
 import { caption, frame, heading, ink, page, readingText, sectionTitle } from "./notebook"
 
@@ -39,7 +40,7 @@ function openSources(read: () => ProtocolData, question: Question) {
 export function protocolScreen(
   read: () => ProtocolData,
   answer: ((question: Question) => void) | undefined,
-  saveRecap: (text: string) => void,
+  saveRecap: (review: ModelReview) => void,
   saveQuestions: (questions: Question[]) => boolean,
   openNextAudio?: () => void,
 ) {
@@ -63,10 +64,10 @@ export function protocolScreen(
     recapFailed.value = false
     pending.value = true
     try {
-      const result = await summarizeWithModel(data.messages, active)
+      const result = await reviewWithModel(data.messages, active)
       if (!active()) return
       if (result) {
-        generated.value = { messages: data.messages, text: result }
+        generated.value = { messages: data.messages, text: result.summary }
         saveRecap(result)
       } else recapFailed.value = true
     } finally {

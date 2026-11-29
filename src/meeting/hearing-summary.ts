@@ -40,6 +40,36 @@ const greeting = /^(?:здравствуйте|добрый (?:день|вече
 const filler = /^(?:да|нет|угу|ага|хорошо|понятно|ясно|спасибо|не знаю|согласен|согласна)[.!?…\s]*$/iu
 const briefAnswer = /^(?:да|нет)[.!…]*$/iu
 const correction = /^(?:я\s+)?(?:оговорился|оговорилась|поправлюсь)[,.!…\s]+/iu
+const preference = /^(?:я\s+)?(?:хочу|хотел[аи]?\s+бы|предлагаю|давайте|давай)\s+([^.!?…]+?)\s*[.!…]*$/iu
+const food = /(?<!\p{L})(?:пицц|ролл|суши|суп|паст[ау]|бургер|лапш|салат|пельмен|шаурм|сэндвич|обед|ужин|завтрак|бутерброд)\p{L}*(?!\p{L})/iu
+const sharedAction = /^(?:встретиться|созвониться|перенести|начать|выехать|пойти|поехать|собраться)\s+/iu
+const settled = /^(?:мы\s+)?(?:решили|договорились|согласовали|тогда (?:бер[её]м|закажем)|каждому сво[её]|каждый сам)(?=[,.:!\s]|$)/iu
+
+function readPreference(text: string) {
+  return preference.exec(text.trim().replace(/^(?:ну[,]?\s+)?хоч\s+у\s*/iu, "хочу "))?.[1]
+}
+
+export function findOpenChoices(turns: readonly Turn[]) {
+  const choices: { turnIds: readonly [string, string]; summary: string; question: string }[] = []
+  for (let index = 1; index < turns.length; index++) {
+    const left = turns[index - 1], right = turns[index]
+    if (!left.speakerId || !right.speakerId || left.speakerId === right.speakerId) continue
+    const first = readPreference(left.text), second = readPreference(right.text)
+    if (!first || !second || first.toLowerCase() === second.toLowerCase()) continue
+    const meal = food.test(first) && food.test(second)
+    const action = sharedAction.exec(first)?.[0].toLowerCase()
+    if (!meal && (!action || sharedAction.exec(second)?.[0].toLowerCase() !== action)) continue
+    if (turns.slice(index + 1, index + 5).some(({ text }) => settled.test(text.trim()) || agreement.test(text.trim()))) continue
+    choices.push({
+      turnIds: [left.id, right.id],
+      summary: meal ? "Участники хотят поесть. Один хочет " + first + ", другой — " + second + "."
+        : "Участники обсуждали два варианта: " + first + " или " + second + ".",
+      question: meal ? "Что в итоге закажут участники?" : "Какой вариант выберут участники?",
+    })
+    index++
+  }
+  return choices
+}
 
 function spread(points: Point[], limit: number) {
   if (points.length <= limit) return points
@@ -68,7 +98,7 @@ function rewrite(text: string, rules: readonly Rule[]) {
   return ""
 }
 
-export function summarizeHearing(turns: readonly Turn[], conflicts: readonly Point[]) {
+export function summarizeHearing(turns: readonly Turn[], conflicts: readonly Point[], choices = findOpenChoices(turns)) {
   const sections: Record<Section, Point[]> = { "Обсуждение": [], "Решения": [], "Что уточнить": [] }
   const seen = new Set<string>()
 
@@ -80,6 +110,8 @@ export function summarizeHearing(turns: readonly Turn[], conflicts: readonly Poi
   }
 
   for (const { text, ids } of conflicts) add("Что уточнить", text, ids)
+  const choiceFor = new Map(choices.map(choice => [choice.turnIds[0], choice]))
+  const choicesCovered = new Set(choices.flatMap(choice => [...choice.turnIds]))
   const dialogue = turns.flatMap(turn => {
     const sentences: string[] = []
     for (const item of turn.text.split(/\n+|(?<=[.!?…])\s+(?=[А-ЯЁ])/u)) {
@@ -94,6 +126,9 @@ export function summarizeHearing(turns: readonly Turn[], conflicts: readonly Poi
     return sentences.length ? [{ ...turn, sentences }] : []
   })
   for (const [turnIndex, turn] of dialogue.entries()) {
+    const choice = choiceFor.get(turn.id)
+    if (choice) add("Обсуждение", choice.summary, choice.turnIds)
+    if (choicesCovered.has(turn.id)) continue
     const { sentences } = turn
     const previous = dialogue[turnIndex - 1]
     const next = dialogue[turnIndex + 1]
@@ -126,7 +161,9 @@ export function summarizeHearing(turns: readonly Turn[], conflicts: readonly Poi
         add("Что уточнить", shortStatement(followUp), [turn.id])
         continue
       }
-      add("Обсуждение", shortStatement(rewrite(key, discussion) || sentence(text)), [turn.id])
+      const intent = readPreference(key)
+      const paraphrase = /^хоч/iu.test(key) && intent ? sentence("Участник хочет " + intent) : ""
+      add("Обсуждение", shortStatement(rewrite(key, discussion) || paraphrase || sentence(text)), [turn.id])
     }
     if (previous && previous.speakerId !== undefined && turn.speakerId !== undefined
       && previous.speakerId !== turn.speakerId) {

@@ -148,7 +148,7 @@ def select_summarizer(model_dir):
                 log.info("SudPom court recap ready")
 
                 def summarize(transcript):
-                    if len(transcript) <= 200 and "\n" not in transcript:
+                    if not transcript.startswith('{"version":1,') and len(transcript) <= 200 and "\n" not in transcript:
                         return summarize_short(transcript)
                     return hearing_recap(entrypoint, origin, transcript)
 
