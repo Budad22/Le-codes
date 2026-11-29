@@ -1,6 +1,5 @@
 {
   "name": "Accept a specific top-up and the compatible quantities from the presentation",
-  "fixtures": {"recap.server.ts#queueRecap":{"status":503,"json":{"ok":false,"status":503}}},
   "steps": [
     {"tap":"new-meeting"},
     {"type":"chat-input","text":"Сколько пополняли каждый день?"},

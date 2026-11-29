@@ -1,8 +1,6 @@
 {
   "name": "Review and apply two audio files in the same hearing",
   "fixtures": {
-    "recap.server.ts#queueRecap": { "status": 503, "json": { "ok": false, "status": 503 } },
-    "contest-asr.server.ts#queueRecognition": { "status": 503, "json": { "ok": false, "status": 503 } },
     "https://asr.example.test/v1/transcriptions/cccccccccccccccccccccccccccccccc": {
       "status": 200,
       "json": {
@@ -66,7 +64,7 @@
       },
       "tap": "import-audio"
     },
-    { "tap": "audio-files-tab", "expect": { "notNode": "play-attached-0" } },
+    { "tap": "audio-files-tab", "expect": { "node": "play-attached-0" } },
     {
       "tap": "screen-back"
     },
@@ -93,11 +91,12 @@
     {
       "tap": "screen-back"
     },
+    { "tap": "open-audio-input", "expect": { "node": "retry-transcription", "notNode": "apply-transcript-draft" } },
     {
       "expect": {
         "text": "Черновик расшифровки"
       },
-      "tap": "open-audio-input",
+      "tap": "retry-transcription",
       "timeout": 10000
     },
     { "expect": { "text": "Участник 1" } },
@@ -112,7 +111,8 @@
     { "tap": "screen-back" },
     { "tap": "screen-back", "expect": { "node": "chat-input", "notText": "Эту правку нужно отбросить." } },
     { "tap": "open-audio-input", "expect": { "text": "Открыть черновик" } },
-    { "pick": "../fixtures/audio/witness-motion.mp3", "tap": "import-audio",
+    { "pick": "../fixtures/audio/witness-motion.mp3", "tap": "import-audio", "expect": { "node": "retry-transcription" } },
+    { "tap": "retry-transcription",
       "expect": { "text": "Подрядчик подписал акт в 18:40.", "notText": "Эту правку нужно отбросить." }, "timeout": 10000 },
     { "tap": "message-draft-3" },
     { "tap": "delete-draft-message" },
@@ -159,12 +159,18 @@
       }
     },
     {
-      "tap": "transcribe-next-audio",
+      "tap": "screen-back", "expect": { "node": "chat-input" }
+    },
+    {
+      "tap": "open-audio-input",
       "expect": { "text": "Выбрать аудиофайл", "notText": "witness-motion.mp3" }
     },
     {
       "pick": "../fixtures/audio/camera-recording.mp3",
-      "tap": "import-audio",
+      "tap": "import-audio", "expect": { "node": "retry-transcription" }
+    },
+    {
+      "tap": "retry-transcription",
       "expect": { "text": "Черновик расшифровки", "notText": "По журналу." },
       "timeout": 10000
     },

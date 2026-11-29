@@ -56,3 +56,11 @@ test("a confirmed delivery count is distinct from its freight charge", () => {
   lines.push("Вскрыли машину. Получили шесть коробок.")
   assert.equal(hasLaterAnswer(transcript(lines), ["1", "2"], question), true)
 })
+
+test("a tentative location is resolved only by later agreement on the same place", () => {
+  const question = "Что может подтвердить реплику «Возможно, у библиотеки»?"
+  const lines = ["Возможно, у библиотеки.", "Договорились об оплате.", "Мы не договорились о библиотеке."]
+  assert.equal(hasLaterAnswer(transcript(lines), ["1"], question), false)
+  lines.push("Согласовали встречу у библиотеки.")
+  assert.equal(hasLaterAnswer(transcript(lines), ["1"], question), true)
+})

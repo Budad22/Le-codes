@@ -1,3 +1,4 @@
+import { speechAsset } from "./speech-assets.mjs"
 import { reviewWindows } from "./voice-windows.mjs"
 import { speakerFeatures } from "./speaker-features.mjs"
 
@@ -71,7 +72,7 @@ function clusters(vectors) {
 }
 
 export async function prepareSpeakerReview(assets, weights) {
-  const ort = await import(assets + "ort.wasm.min.mjs")
+  const ort = await import(speechAsset(assets, "ort.wasm.min.mjs"))
   const model = await ort.InferenceSession.create(weights, { executionProviders: ["wasm"] })
   async function embed(pcm) {
     const values = speakerFeatures(pcm)

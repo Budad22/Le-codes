@@ -1,0 +1,15 @@
+{
+  "name":"Release navigation buttons and toggle the saved meeting menu",
+  "steps":[
+    {"tap":"new-meeting"},{"type":"chat-input","text":"Материалы предоставлены."},{"tap":"send-message"},
+    {"tap":"screen-back"},{"tap":"unfiled-folder"},{"tap":"folder-entry"},
+    {"tap":"saved-meeting-more","expect":{"node":"saved-asr-settings"}},
+    {"screenshot":"more-on.png","clip":"saved-meeting-more"},
+    {"tap":"saved-meeting-more","expect":{"notNode":"saved-asr-settings"}},
+    {"screenshot":"more-off.png","clip":"saved-meeting-more"},
+    {"tap":"edit-transcript","expect":{"node":"chat-input"}},{"tap":"screen-back"},
+    {"screenshot":"edit-up.png","clip":"edit-transcript"},
+    {"tap":"saved-protocol","expect":{"node":"protocol-title","notNode":"transcribe-next-audio"}},
+    {"tap":"screen-back"},{"screenshot":"protocol-up.png","clip":"saved-protocol"}
+  ]
+}

@@ -1,4 +1,4 @@
-import { attachAudioFile, audioAccept, audioFileSource, detachAudioFile, listAudioFiles } from "../meeting/audio-attachments"
+import { attachAudioFile, audioFileSource, detachAudioFile, listAudioFiles } from "../meeting/audio-attachments"
 import type { AttachedAudio } from "../meeting/audio-attachments"
 import { smallButton } from "./dialogue"
 import { action, caption, ink, sectionTitle } from "./notebook"
@@ -75,7 +75,7 @@ export function audioFiles(meetingId: string, legacyName: () => string | undefin
     operation.value = "Открываем выбор файлов…"
     error.value = ""
     try {
-      const picked = await openFilePicker({ accept: audioAccept, multiple: true })
+      const picked = await openFilePicker({ multiple: true })
       if (!picked.length) return
       operation.value = "Прикрепляем файлы…"
       await attach(picked)
@@ -129,6 +129,7 @@ export function audioFiles(meetingId: string, legacyName: () => string | undefin
       : "Файлы с устройства доступны до закрытия приложения.") : null,
     UIColumn(() => items.value.map((item, index) => UIColumn(
       sectionTitle(item.name),
+      "file" in item && item.file && files.supported ? caption("Доступно до закрытия приложения.") : null,
       UIRow(
         smallButton(() => playing.value === item.key ? "Остановить" : "Слушать", () => play(item))
           .named("play-attached-" + index),

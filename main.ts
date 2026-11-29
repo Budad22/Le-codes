@@ -51,7 +51,6 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
   const exampleAudioId = signal(initial?.exampleAudioId)
   const saveFailed = signal(false)
   let audioScreen: UIScreen | undefined
-  let appliedAudio = false
 
   function store(draft: Pick<Entry, "messages" | "questions" | "summary" | "summaryPoints" | "summaryVersion" | "analysisOrigin" | "revision"> = {
     messages: messages.value, questions: questions.value, summary, summaryPoints, summaryVersion, revision,
@@ -133,9 +132,9 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
 
   function openTranscriptDraft() {
     if (closed || Router.current !== audioScreen || !audio.draft().length) return
+    audio.releaseEngine()
     Router.replace(transcriptDraft(audio.draft, () => names.value, audio.updateDraft, () => {
       if (!audio.applyDraft(appendAudio)) return false
-      appliedAudio = true
       Router.pop()
       setTimeout(chat.scrollToEnd, 0)
       return true
@@ -223,7 +222,7 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
     send()
     if (!messages.value.length) { feedback.value = "Добавьте реплику."; return }
     if (summary || saveReview(messages.value, revision)) Router.push(protocolScreen(
-      readProtocol, answer, saveModelRecap, saveQuestions, appliedAudio ? () => openAudio(true) : undefined,
+      readProtocol, answer, saveModelRecap, saveQuestions,
     ))
   }
 
@@ -255,7 +254,7 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
       Router.pop()
       setTimeout(chat.scrollToEnd, 0)
     }
-    audioScreen = page([heading("Аудио"), audio.createView()], back).onOpen(audio.resume)
+    audioScreen = page([heading("Аудио"), audio.createView()], back)
     if (replace) Router.replace(audioScreen)
     else Router.push(audioScreen)
   }

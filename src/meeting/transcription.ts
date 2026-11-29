@@ -16,17 +16,18 @@ export function transcriptionConnection(origin: string, token: string): Transcri
   return { origin: base, token: token.trim() }
 }
 
-export async function readTranscriptionConnection(): Promise<TranscriptionConnection | null> {
+export async function readTranscriptionConnection(includeInactive = false): Promise<TranscriptionConnection | null> {
   try {
     const saved = await secureStorage.get(storageKey)
     if (!saved) return null
-    const { origin, token } = JSON.parse(saved)
+    const { origin, token, enabled } = JSON.parse(saved)
+    if (!includeInactive && enabled !== true) return null
     return transcriptionConnection(origin, token)
   } catch { return null }
 }
 
 export async function saveTranscriptionConnection(connection: TranscriptionConnection | null) {
-  if (connection) await secureStorage.set(storageKey, JSON.stringify(connection))
+  if (connection) await secureStorage.set(storageKey, JSON.stringify({ ...connection, enabled: true }))
   else await secureStorage.remove(storageKey)
 }
 

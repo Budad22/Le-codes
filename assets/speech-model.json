@@ -1,0 +1,232 @@
+{
+  "LICENSE": [
+    {
+      "url": "https://le.codes/uploads/fb5f0c84-a373-4679-b5b0-80df4d2629d9.bin",
+      "size": 1070,
+      "sha": "f00de6715714c7a63d08639cdbfaa40224eefc407302614bd19f1a8b98c875aa"
+    }
+  ],
+  "asr.json": [
+    {
+      "url": "https://le.codes/uploads/0837edf9-6e92-49b7-b9c1-9ddfb67c9dd6.bin",
+      "size": 17,
+      "sha": "7ec26c930d3aef180f9979ef04804239e708d42997c54805afc5deefd2af665d"
+    }
+  ],
+  "embedding-range.json": [
+    {
+      "url": "https://le.codes/uploads/3da421f5-9d05-4916-8496-405405e3c3a2.bin",
+      "size": 36,
+      "sha": "201649642ce22e959ed85ab7f84f1376543050591d60b08fb403454bff7ea981"
+    }
+  ],
+  "model.onnx": [
+    {
+      "url": "https://le.codes/uploads/1b861929-3aae-4ee3-92a4-f043b01fe781.bin",
+      "size": 4456663,
+      "sha": "5126b1bbd895062d5947dd92f73df6c901aaf740806fc95de2481937ad5618e0"
+    }
+  ],
+  "ort-wasm-simd-threaded.mjs": [
+    {
+      "url": "https://le.codes/uploads/03803ae7-f91a-45bd-a0dc-e89a8792cccc.bin",
+      "size": 20321,
+      "sha": "90a557d15c02bac4504d95b67f431d8594635ed2a0a62a7f2cd83d090ff91d3e"
+    }
+  ],
+  "ort-wasm-simd-threaded.wasm": [
+    {
+      "url": "https://le.codes/uploads/9c22255c-b497-4a22-b6f5-e1ff42ded9bc.bin",
+      "size": 6291456,
+      "sha": "0e8bd1d9401c2876b157b8c9fd7d3f8b43716e277900100671c8b54331bfe086"
+    },
+    {
+      "url": "https://le.codes/uploads/7b3b9516-ee70-4466-91ce-2eb2582b92b7.bin",
+      "size": 5614085,
+      "sha": "b9c33da335a600f94ed1d4ea12004b57e72e2a2cc7be3ec273605fb3040c6d7c"
+    }
+  ],
+  "ort.wasm.min.mjs": [
+    {
+      "url": "https://le.codes/uploads/8e78a2e5-be45-4ca0-bf7d-22f3c3f2a141.bin",
+      "size": 49856,
+      "sha": "69751720f611e37d1ce2fa3c6ebaa80f949014752636c5f8887a63d40feadcc7"
+    }
+  ],
+  "sherpa-onnx-speaker-diarization.js": [
+    {
+      "url": "https://le.codes/uploads/a7cd5e89-237e-4e59-8d75-930d03d118ad.bin",
+      "size": 7625,
+      "sha": "7f1a37ea0c31e4352347f8e8945115a7ccffdf93b974c49c01878a8fa472e5bd"
+    }
+  ],
+  "sherpa-onnx-wasm-main-speaker-diarization.data": [
+    {
+      "url": "https://le.codes/uploads/50ddb42d-eb38-41e8-991c-0a9854031065.bin",
+      "size": 6291456,
+      "sha": "b1e88d3676d6cf168678f590650b83cf846cc21f33000c9b1e639b4bb227d110"
+    },
+    {
+      "url": "https://le.codes/uploads/16e5aef7-cc19-436e-811e-ed24095ad0be.bin",
+      "size": 6291456,
+      "sha": "918ac00c2b2c407d2cd57809253851d42933d28238f27c8ee2e179adb2ce4312"
+    },
+    {
+      "url": "https://le.codes/uploads/385b45ab-3a80-4e08-9897-f9713024b726.bin",
+      "size": 6291456,
+      "sha": "6a14d1978c91ab326105e7b85c562dfc00c231360d9af2e6a04438c64032b4a1"
+    },
+    {
+      "url": "https://le.codes/uploads/593529c1-f197-480f-87a3-618c2ab2bbc5.bin",
+      "size": 6291456,
+      "sha": "9585100b9c714b60d84398ec9a15d7551e417245af86601d8b315a6409a82c39"
+    },
+    {
+      "url": "https://le.codes/uploads/e47bd100-72f5-47b6-aac0-be1f6612fa8f.bin",
+      "size": 6291456,
+      "sha": "d3faa7ef5bf837a59874b040a67521f46a24db4c7884563b5f3dae85ec5b3f67"
+    },
+    {
+      "url": "https://le.codes/uploads/2b52e26a-ad55-4da9-b77f-d2c0b6fa1154.bin",
+      "size": 1021908,
+      "sha": "9623281fbf8e1b032eeba5794110d522e32cfe2ddfacb630317fdcb81caed225"
+    }
+  ],
+  "sherpa-onnx-wasm-main-speaker-diarization.js": [
+    {
+      "url": "https://le.codes/uploads/78cd2c40-c252-46a6-8856-ca38daf51266.bin",
+      "size": 81900,
+      "sha": "b55a0b1ccec2e4751c6444e121572fdf99eea254e5c654b29338c8734057a4d2"
+    }
+  ],
+  "sherpa-onnx-wasm-main-speaker-diarization.wasm": [
+    {
+      "url": "https://le.codes/uploads/488ea174-1036-4465-905b-5feabb3f2f61.bin",
+      "size": 6291456,
+      "sha": "ac897de66a5ed822b2b295dfa1aacf2fd1e64d429d859e3bcb2e95ac3c336b3e"
+    },
+    {
+      "url": "https://le.codes/uploads/f6a06d31-bf2d-4353-883c-df766345b993.bin",
+      "size": 6072736,
+      "sha": "a9dacf4076323cb939bbfc7f5eb4fc9b803b1607e14fa0c7a9e97488ff158d9e"
+    }
+  ],
+  "silero-vad.onnx": [
+    {
+      "url": "https://le.codes/uploads/5a9f6b5e-5395-40cd-acaf-ab3998872cfe.bin",
+      "size": 1245151,
+      "sha": "4cbf549b8326f60f80f2536d9eefeb450a9abe83365a098031c89719f1be17d2"
+    }
+  ],
+  "tokens.txt": [
+    {
+      "url": "https://le.codes/uploads/9232ce76-283b-46e5-8b7b-dd8adbc1b070.bin",
+      "size": 2007,
+      "sha": "142de7570b3de5b3035ce111a89c228e80e6085273731d944093ddf24fa539cd"
+    }
+  ],
+  "weights.json": [
+    {
+      "url": "https://le.codes/uploads/894ef4c6-87c2-4ef5-b2fe-755ec9921b0f.bin",
+      "size": 12616,
+      "sha": "6e44f30af5c8aa382135ad01cccbd01e3bec551936cd8a60a914d50575bc15fa"
+    }
+  ],
+  "weights.q4": [
+    {
+      "url": "https://le.codes/uploads/4a7c20df-86f2-4f9c-9284-1c481df54f00.bin",
+      "size": 6291456,
+      "sha": "6e5438aa8ed52e7233aef3ba4ad61c81ea1762144dc4d74e3b726f0599510970"
+    },
+    {
+      "url": "https://le.codes/uploads/cf3edf7d-3475-4e43-bb6a-de6b5e3364e0.bin",
+      "size": 6291456,
+      "sha": "083a352943c6aee389ee5b2eed941383c08235a4802ca18a3f93a4da9d2248d6"
+    },
+    {
+      "url": "https://le.codes/uploads/a2483e34-ed1c-40bf-98ba-60fcb8afe816.bin",
+      "size": 6291456,
+      "sha": "e4d7431d73bfd23ab961b24221681c431c79235a9b55d96c205d4502768c6885"
+    },
+    {
+      "url": "https://le.codes/uploads/988a78e7-b42e-4c67-88db-36796b66857d.bin",
+      "size": 6291456,
+      "sha": "75fd1ad7beba1a44c6751b51ce2e2931bc0435179d0e36f5b61feb42136889b4"
+    },
+    {
+      "url": "https://le.codes/uploads/4210a0f4-d3a4-4880-801c-4ce320981cb9.bin",
+      "size": 6291456,
+      "sha": "3e81441d4c1424675155e11935300c34de61100bf468c339c218bb3fdd0377d7"
+    },
+    {
+      "url": "https://le.codes/uploads/2b7ae794-6b8f-45b1-b08a-47e238774c82.bin",
+      "size": 6291456,
+      "sha": "60181d203a51d5fd825d85a785933dbf5a9ce3947cf75aabe7805f8532219bd5"
+    },
+    {
+      "url": "https://le.codes/uploads/e25e2870-cc29-4cdd-82de-e29e60c227f2.bin",
+      "size": 6291456,
+      "sha": "dc5c2791972f9c08b94c4149719e7e6c92f4ae9851712bf797ab4c44cf6237a2"
+    },
+    {
+      "url": "https://le.codes/uploads/4c18031e-3a68-404d-b050-ec1722f191ed.bin",
+      "size": 6291456,
+      "sha": "b7f104375e2c263e4a449390d27baa9d63ccfbf413509dd7f0256be85377f4da"
+    },
+    {
+      "url": "https://le.codes/uploads/fa5ceec6-0698-4354-83fe-aae28b592938.bin",
+      "size": 6291456,
+      "sha": "570521ee8344d3616bfb0363d3097ed4118c95e8ff744c02fa95397634607469"
+    },
+    {
+      "url": "https://le.codes/uploads/020e9690-f30c-49ea-b5d7-5204ff3044b1.bin",
+      "size": 6291456,
+      "sha": "ac1f8a39bae7f3c742112d8e95dd34d5b15db77f9b06e8bea2e61f8ce71a2e33"
+    },
+    {
+      "url": "https://le.codes/uploads/f0e63f16-372c-4433-a734-d5a097d1c6a3.bin",
+      "size": 6291456,
+      "sha": "abfb46e9ef16833c91c263b3294ee497f565f64b6b4a0ecbf75912ace6b300b0"
+    },
+    {
+      "url": "https://le.codes/uploads/3e6deaaf-3aac-4fb4-95ca-b6fc92c63b74.bin",
+      "size": 6291456,
+      "sha": "00b976916bc18e535d7975d2802d2a71b4d1fd05d7def463bcc265c0c619bf76"
+    },
+    {
+      "url": "https://le.codes/uploads/d0b846c4-c7cf-469a-be43-f61584498c0c.bin",
+      "size": 6291456,
+      "sha": "2e132f5bf1484be0fd1973f97b237ab6203d62b7da70543cead1b478010f3a96"
+    },
+    {
+      "url": "https://le.codes/uploads/bc57f44f-06b2-4f00-bcc0-ed31e63430aa.bin",
+      "size": 6291456,
+      "sha": "99d28592bbc3eb7e99c2f6f9d3e9eca90d195499c5e2c62b5b6ae632872bebe2"
+    },
+    {
+      "url": "https://le.codes/uploads/119827fe-4c46-465b-b7fd-156f51bb066c.bin",
+      "size": 6291456,
+      "sha": "c8b881b1432e6f638dcb90ad9c27460b7c23a1ea741d3ef5a0ecc2ad4d82e9b3"
+    },
+    {
+      "url": "https://le.codes/uploads/0c6384bd-dcf1-4669-bfb4-179558460c29.bin",
+      "size": 6291456,
+      "sha": "3a48c65ab94a81a3e9a6c54c1e2b246a400a29d342ee4dd0adf61bbea9705de1"
+    },
+    {
+      "url": "https://le.codes/uploads/fcddf6b2-02a8-4f6a-a7cc-a379c30772b3.bin",
+      "size": 6291456,
+      "sha": "2a4ec79993bec03f8175de14f53e74b31e27fc6ea6f6cddefd0b107d8c290116"
+    },
+    {
+      "url": "https://le.codes/uploads/af79aed9-9585-4df5-98bf-618cfc2485c8.bin",
+      "size": 6291456,
+      "sha": "326f68916968579545c5c08bfdf4ec7314278260330f4210faed476ac1fea0d4"
+    },
+    {
+      "url": "https://le.codes/uploads/7d27076f-cf83-4307-9a62-4e6b2ec1f8f4.bin",
+      "size": 3866520,
+      "sha": "8429011af904eeec781327b2a2406bfbfc72c63a91b239d10994e93177508b52"
+    }
+  ]
+}

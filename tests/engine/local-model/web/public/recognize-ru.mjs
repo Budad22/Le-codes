@@ -1,3 +1,4 @@
+import { speechAsset, wasmPaths } from "./speech-assets.mjs"
 // T-one takes 300 ms of 8 kHz PCM and emits ten CTC frames per call.
 const chunkSize = 2400
 const stateSize = 219729
@@ -16,17 +17,17 @@ function pcm(samples, index) {
 }
 
 export async function prepareRecognizer(assets) {
-  const ort = await import(assets + "ort.wasm.min.mjs")
-  ort.env.wasm.wasmPaths = assets
+  const ort = await import(speechAsset(assets, "ort.wasm.min.mjs"))
+  ort.env.wasm.wasmPaths = wasmPaths(assets)
   ort.env.wasm.numThreads = 1
   const alphabet = []
-  const response = await fetch(assets + "tokens.txt")
+  const response = await fetch(speechAsset(assets, "tokens.txt"))
   if (!response.ok) throw Error("Не удалось загрузить алфавит модели речи")
   for (const line of (await response.text()).trimEnd().split(/\r?\n/)) {
     const [, token, id] = line.match(/^(.*) (\d+)$/)
     alphabet[Number(id)] = token
   }
-  const model = await ort.InferenceSession.create(assets + "model.onnx", { executionProviders: ["wasm"] })
+  const model = await ort.InferenceSession.create(speechAsset(assets, "model.onnx"), { executionProviders: ["wasm"] })
   return async function recognize(samples, progress) {
     const values = new Int32Array(chunkSize)
     const signal = new ort.Tensor("int32", values, [1, chunkSize, 1])

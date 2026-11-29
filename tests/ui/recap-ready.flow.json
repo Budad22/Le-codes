@@ -1,23 +1,13 @@
 {
-  "name": "Display the completed model recap in place of the loading message",
-  "fixtures": {
-    "recap.server.ts#queueRecap": { "json": { "ok": true, "result": 1 } },
-    "recap.server.ts#recapResult": { "json": { "ok": true, "result": {
-      "state": "done",
-      "result": "{\"summary\":\"Передачу документов назначили на пятницу.\",\"questions\":[]}"
-    } } }
-  },
+  "name": "Keep the device recap readable without a remote model",
   "steps": [
-    { "tap": "new-meeting" },
-    { "type": "chat-input", "text": "Да, документы передадим в пятницу." },
-    { "tap": "send-message" },
-    { "offline": true },
-    { "tap": "open-review", "expect": { "node": "retry-hearing-recap" } },
-    { "offline": false },
-    { "tap": "retry-hearing-recap", "expect": { "text": "Передачу документов назначили на пятницу.", "notNode": "find-hearing-disagreements", "notText": "Готовим краткий пересказ" } },
-    { "expect": { "notNode": "writing-note" } },
-    { "tap": "screen-back" },
-    { "offline": true },
-    { "tap": "open-review", "expect": { "text": "Передачу документов назначили на пятницу.", "notText": "Найти несовпадения", "notNode": "retry-hearing-recap" } }
+    {"tap": "new-meeting"},
+    {"type": "chat-input", "text": "Да, документы передадим в пятницу."},
+    {"tap": "send-message"},
+    {"offline": true},
+    {"tap": "open-review", "expect": {"node": "retry-hearing-recap"}},
+    {"tap": "retry-hearing-recap", "expect": {"node": "protocol-summary-source-0", "text": "пятницу"}},
+    {"tap": "screen-back"},
+    {"tap": "open-review", "expect": {"node": "protocol-summary-source-0", "text": "пятницу"}}
   ]
 }

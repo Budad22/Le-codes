@@ -1,16 +1,36 @@
 {
   "name": "Show the writing pencil during recognition and clear it on cancel",
   "fixtures": {
-    "contest-asr.server.ts#queueRecognition": { "json": { "ok": true, "result": 1 } },
-    "contest-asr.server.ts#recognitionResult": { "json": { "ok": true, "result": { "state": "pending" } } },
-    "contest-asr.server.ts#releaseRecognition": { "json": { "ok": true } }
+    "https://asr.example.test/v1/transcriptions/cccccccccccccccccccccccccccccccc": {
+      "status": 200,
+      "json": {
+        "state": "running"
+      }
+    },
+    "https://asr.example.test/v1/transcriptions": {
+      "status": 202,
+      "json": {
+        "id": "cccccccccccccccccccccccccccccccc"
+      }
+    },
+    "https://asr.example.test/v1/health": {
+      "json": {
+        "ready": true
+      }
+    }
   },
   "steps": [
-    { "tap": "new-meeting" },
-    { "tap": "open-audio-input", "expect": { "notNode": "writing-note" } },
-    { "pick": "../fixtures/audio/witness-motion.mp3", "tap": "import-audio",
-      "expect": { "text": "Распознаём запись…", "node": "writing-note" } },
-    { "tap": "cancel-audio-input", "expect": { "node": "import-audio", "notNode": "writing-note" } },
-    { "expect": { "notText": "Распознаём запись…" } }
+    {"tap": "new-meeting"},
+    {"tap": "meeting-options"},
+    {"tap": "asr-settings"},
+    {"type": "asr-origin", "text": "https://asr.example.test"},
+    {"type": "asr-token", "text": "tttttttttttttttttttttttttttttttt"},
+    {"tap": "connect-asr"},
+    {"tap": "screen-back"},
+    {"tap": "open-audio-input", "expect": {"notNode": "writing-note"}},
+    {"pick": "../fixtures/audio/witness-motion.mp3", "tap": "import-audio", "expect": {"node": "retry-transcription", "notNode": "writing-note"}},
+    {"tap": "retry-transcription", "expect": {"node": "writing-note", "text": "Распознаём запись…"}},
+    {"tap": "cancel-audio-input", "expect": {"node": "import-audio", "notNode": "writing-note"}},
+    {"expect": {"notText": "Распознаём запись…"}}
   ]
 }

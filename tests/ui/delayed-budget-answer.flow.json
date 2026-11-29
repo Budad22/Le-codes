@@ -1,6 +1,5 @@
 {
   "name": "Track a print budget and a separate estimate owner across intervening replies",
-  "fixtures": {"recap.server.ts#queueRecap":{"json":{"ok":true,"result":1}},"recap.server.ts#recapResult":{"json":{"ok":true,"result":{"state":"done","result":"{\"summary\":\"Пересказ готов.\",\"questions\":[{\"text\":\"Какую сумму заложили на печать буклетов?\",\"turnIds\":[1,3]}]}"}}}},
   "steps": [
     {"tap":"new-meeting"},
     {"tap":"speaker-0"},
@@ -37,9 +36,9 @@
     {"tap":"send-message"},
     {"tap":"questions-tab","expect":{"text":"Открытых вопросов нет."}},
     {"tap":"dialogue-tab"},
-    {"tap":"open-review","expect":{"text":"Пересказ готов.","notText":"Какую сумму заложили на печать буклетов?"}},
+    {"tap":"open-review","expect":{"node":"protocol-summary-source-0","notText":"Какую сумму заложили на печать буклетов?"}},
     {"expect":{"text":"Открытых вопросов нет.","notText":"Какую сумму заложили на печать буклетов?"}},
     {"tap":"screen-back"},
-    {"tap":"open-review","expect":{"text":"Пересказ готов.","notText":"Какую сумму заложили на печать буклетов?"}}
+    {"tap":"open-review","expect":{"node":"protocol-summary-source-0","notText":"Какую сумму заложили на печать буклетов?"}}
   ]
 }

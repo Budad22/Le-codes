@@ -1,0 +1,12 @@
+{
+  "name": "sudpom-device-inference",
+  "private": true,
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "devDependencies": {
+    "@noble/hashes": "1.8.0",
+    "@wllama/wllama": "2.4.0",
+    "esbuild": "0.25.12"
+  }
+}

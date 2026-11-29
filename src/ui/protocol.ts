@@ -7,6 +7,7 @@ import { findHearingDisagreements, mergeHearingFindings, readHearingServer } fro
 import type { HearingFinding } from "../meeting/hearing-analysis"
 import { modelRecapVersion, reviewWithModel } from "../meeting/recap"
 import { isAnsweredSuggestion } from "../meeting/later-answer"
+import { deviceInference } from "../meeting/device-inference"
 import type { ModelReview } from "../meeting/recap"
 import { questionCard, smallButton, timeline } from "./dialogue"
 import { writingStatus } from "./writing-status"
@@ -53,17 +54,19 @@ export function protocolScreen(
   answer: ((question: Question) => void) | undefined,
   saveRecap: (review: ModelReview) => void,
   saveQuestions: (questions: Question[], checkedOrigin?: string) => boolean,
-  openNextAudio?: () => void,
 ) {
   let closed = false
   let opened = false
   const back = () => {
     closed = true
+    engine.release()
     Router.pop()
   }
   const generated = signal<{ messages: Message[]; review: ModelReview } | null>(null)
   const pending = signal(false)
   const localNotice = signal("")
+  const progress = signal("")
+  const engine = deviceInference(text => { progress.value = text })
   const checking = signal(false)
   const analysisStatus = signal("")
   const exampleRecap = computed(() => analyzeExample(dialogueForReview(read().messages), 1))
@@ -89,9 +92,10 @@ export function protocolScreen(
     const failureNotice = localNotice.value
       ? "Не удалось обновить пересказ. Сохранён вариант с устройства."
       : "Пересказ составлен на устройстве."
+    progress.value = ""
     pending.value = true
     try {
-      const result = await reviewWithModel(data.messages, active)
+      const result = await reviewWithModel(engine, data.messages, active)
       if (!active()) return
       if (result) {
         const local = linkedQuestions.value
@@ -164,19 +168,16 @@ export function protocolScreen(
     }
   }
   return page([
+    engine.mount(),
     UIColumn(
       heading("Краткий протокол", 33).style({
         fontSize: "clamp(22px, 9.5vw, 33px)", textWrap: "nowrap",
         $landscape: { fontSize: 28, flexGrow: 1 },
       }).named("protocol-title"),
-      openNextAudio ? smallButton("Расшифровать ещё", () => {
-        closed = true
-        openNextAudio()
-      }).style({ alignSelf: "flex-start" }).named("transcribe-next-audio") : null,
     ).style({ gap: 10, $landscape: { flexDirection: "row", flexWrap: "wrap", alignItems: "center" } }),
     UIColumn(() => analysisStatus.value ? [caption(analysisStatus.value)] : []),
     UIColumn(writingStatus(() => {
-      if (!displayedRecap.value && read().messages.length) return "Готовим краткий пересказ и ищем несовпадения…"
+      if (!displayedRecap.value && read().messages.length) return progress.value || "Готовим краткий пересказ и ищем несовпадения…"
       return checking.value && !analysisStatus.value ? "Ищем несовпадения…" : ""
     }), UIColumn(() => {
       const review = displayedRecap.value

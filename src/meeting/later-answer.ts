@@ -1,11 +1,11 @@
 import type { Turn } from "../contracts/meeting-engine"
 
 const fillers = new Set(("какой какую какие который подтвердить источник точно сумма сколько были было будет каждый всегда день когда какая " +
-  "сказал пока проверил решили договорились участники вариант предпочёл хотел хочу встретиться удобнее " +
+  "сказал пока возможно вроде наверное проверил решили договорились участники вариант предпочёл хотел хочу встретиться удобнее " +
   "итоге рубли рублей тысяча сегодня завтра вчера что кто или для мне ещё этот это как где нет").split(" ").map(word => word.slice(0, 4)))
 const weekday = /понедельник|вторник|сред[ауые]|четверг|пятниц|суббот|воскресень/giu
 const month = /(?<!\p{L})(?:января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря)(?!\p{L})/giu
-const uncertain = /\?|(?:^|[\s,])(?:если|может быть|возможно|вроде|наверное|предлагаю|не знаю|не уверен[аы]?|не помню|не решили|не подтвер\p{L}*|не соглас\p{L}*|пока не)(?=[\s,.!?]|$)/iu
+const uncertain = /\?|(?:^|[\s,])(?:если|может быть|возможно|вроде|наверное|предлагаю|не знаю|не уверен[аы]?|не помню|не решили|не договорились|не проверил[аи]?|не согласовали|не выбрали|не подтвер\p{L}*|не соглас\p{L}*|пока не)(?=[\s,.!?]|$)/iu
 const confirmed = /подтвер|подтверж|проверил|уточнил|оговорил|поправ|ошиб|по (?:журналу|накладной|документам|выписке|квитанции)|согласно|точно|на самом деле/iu
 const decision = /(?:решили|договорились|согласовали|выбираем|выбрали|закажем|заказали|бер[её]м|остановились|утвердили|в итоге|тогда берём)/iu
 const money = /\d[\d\s.,]*(?:руб|тыс|₽)|(?:сто|двести|триста|четыреста|тысяч\p{L}*|миллион\p{L}*)\s*(?:руб|₽)|(?:две|три|четыре|пять|шесть|семь|восемь|девять|десять)\s+тысяч/iu
@@ -31,7 +31,8 @@ export function expensePurpose(text: string) {
 
 export function hasLaterAnswer(turns: readonly Turn[], ids: readonly string[], question: string) {
   const kind = questionKind(question)
-  if (!kind || !ids.length) return false
+  const evidence = question.startsWith("Что может подтвердить реплику «")
+  if ((!kind && !evidence) || !ids.length) return false
   const sources = turns.filter(turn => ids.includes(turn.id))
   if (sources.length !== ids.length) return false
   const end = turns.indexOf(sources[sources.length - 1])
@@ -43,6 +44,7 @@ export function hasLaterAnswer(turns: readonly Turn[], ids: readonly string[], q
     const shared = [...topicWords(text)].filter(term => terms.has(term)).length
     const related = shared > 0
     const direct = offset === 0 && turn.speakerId !== turns[end].speakerId
+    if (evidence) return related && (confirmed.test(text) || decision.test(text))
     if (kind === "choice") return (decision.test(text) && related) ||
       (offset === 0 && /кажд(?:ый|ому).{0,20}сво[её]/iu.test(text)) ||
       (direct && /^(?:да[, ]+)?(?:согласен|согласна|так и сделаем)[.! ]*$/iu.test(text))

@@ -1,33 +1,25 @@
 import type { TranscribeAudioFile, Turn } from "../contracts/meeting-engine"
 import { action, caption, demoRow, ink, sectionTitle } from "./notebook"
-import { localSpeech, localSpeechAvailable } from "../meeting/local-speech"
-import { contestTranscribe } from "../meeting/contest-asr"
-import { readTranscriptionConnection, serverTranscriber } from "../meeting/transcription"
-import type { TranscriptionConnection } from "../meeting/transcription"
-import { audioAccept, readTranscriptInput, setTranscriptInput } from "../meeting/audio-attachments"
+import { decodeLocalTurns } from "../meeting/local-speech"
+import { deviceInference } from "../meeting/device-inference"
+import { serverTranscriber } from "../meeting/transcription"
+import { readTranscriptInput, setTranscriptInput } from "../meeting/audio-attachments"
 import { dialogueFromAudio } from "../meeting/dialogue"
 import type { Message } from "../meeting/dialogue"
-import { openTranscriptionSettings } from "./transcription-settings"
+import { asrConnection, asrConnectionReady, openAsrSettings } from "./transcription-settings"
 import { audioFiles } from "./audio-files"
 import type { ExampleAttachment } from "./audio-files"
 import { smallButton } from "./dialogue"
 import { writingStatus } from "./writing-status"
 
-const devSpeechApproved = signal(false)
-const preferServer = signal(false)
-const connection = signal<TranscriptionConnection | null>(null)
-void readTranscriptionConnection().then(value => { connection.value = value })
-
 const transcriptionErrors: Record<string, string> = {
   audio_too_large: "Файл превышает лимит сервера расшифровки.",
+  audio_too_long_local: "Для телефона выберите фрагмент длительностью до часа.",
   audio_too_long: "Запись длиннее 90 минут.",
-  audio_too_large_contest: "Для записи больше 10 МБ выберите сжатую копию в OGG или MP3.",
-  transcription_timeout: "Сервер не успел расшифровать запись. Попробуйте ещё раз.",
-  download_failed: "Не удалось получить аудио с LeCodes. Нажмите «Расшифровать», чтобы повторить.",
-  contest_unavailable: "Расшифровка команды пока недоступна. Можно повторить позже.",
-  audio_too_large_dev: "Для теста выберите файл до 10 МБ.",
-  model_missing: "На компьютере ещё не подготовлены файлы модели.",
-  engine_unavailable: "Не удалось открыть движок. Проверьте подключение к LeCodes Dev.",
+  audio_too_large_local: "Для телефона выберите файл до 96 МБ.",
+  transcription_timeout: "Истекло время расшифровки. Попробуйте снова.",
+  engine_unavailable: "Откройте проект в мобильном приложении LeCodes, чтобы распознать запись на устройстве.",
+  device_model_failed: "Не удалось открыть модель на устройстве. Для первой загрузки нужны интернет и свободная память.",
   invalid_audio: "Не удалось прочесть звук в этом файле.",
   server_busy: "Сервер уже расшифровывает запись. Повторите чуть позже.",
   unauthorized: "Сервер не принял ключ. Проверьте подключение.",
@@ -69,10 +61,8 @@ export function audioInput(
   let recorder: AudioRecorder | undefined
   let speech: SpeechRecognizer | undefined
   let version = 0
-  let resumePending = false
-  const engine = localSpeech(text => { status.value = text })
-  const devSpeech = () => localSpeechAvailable && devSpeechApproved.value
-  const useServer = () => Boolean(connection.value && (!devSpeech() || preferServer.value))
+  const engine = deviceInference(text => { status.value = text })
+  const useServer = () => !!asrConnection.value
 
   function stopPlayback() {
     player?.stop()
@@ -96,7 +86,6 @@ export function audioInput(
   }
 
   function selectInput(file: File) {
-    resumePending = false
     audio.value = file
     draft.value = []
     setTranscriptInput(meetingId, { file })
@@ -110,14 +99,6 @@ export function audioInput(
     if (next === "files") void attachments.refresh()
   }
 
-  function settings() {
-    openTranscriptionSettings(connection.value, value => {
-      connection.value = value
-      preferServer.value = !!value
-      resumePending = !!value && !!audio.value && !draft.value.length
-    })
-  }
-
   function updateDraft(next: Message[]) {
     const file = audio.value
     if (!file) return
@@ -127,7 +108,6 @@ export function audioInput(
 
   function applyDraft(save: (messages: readonly Message[]) => boolean) {
     if (!audio.value || !draft.value.length || !save(draft.value)) return false
-    resumePending = false
     draft.value = []
     audio.value = null
     status.value = ""
@@ -136,13 +116,11 @@ export function audioInput(
   }
 
   async function prepareTranscript(file: File, operation: number) {
-    const server = connection.value
-    const transcribe = localTranscribe ?? (server && useServer() ? serverTranscriber(server)
-      : devSpeech() ? engine.transcribe : contestTranscribe)
-    if (!transcribe) {
-      status.value = "Подключите расшифровку в меню «Ещё»."
-      return
-    }
+    await asrConnectionReady
+    if (operation !== version) return
+    const server = asrConnection.value
+    const transcribe: TranscribeAudioFile = localTranscribe ?? (server ? serverTranscriber(server)
+      : async (input, active) => decodeLocalTurns(await engine.run(input, active ?? (() => true))))
     status.value = "Распознаём запись…"
     try {
       const turns = (await transcribe(file, () => operation === version)).flatMap(turn =>
@@ -157,12 +135,7 @@ export function audioInput(
         return
       }
       updateDraft(dialogueFromAudio(turns).map((message, index) => ({ ...message, id: "draft-" + index })))
-      state.value = "attaching"
-      status.value = "Прикрепляем аудио…"
-      const attached = await attachments.attach([file])
-      if (operation !== version) return
       status.value = ""
-      if (!attached) toast("Расшифровка готова. Не удалось прикрепить аудио.")
       setTimeout(() => { if (operation === version) openDraft() }, 0)
     } catch (cause) {
       if (operation === version) {
@@ -170,6 +143,19 @@ export function audioInput(
         status.value = transcriptionErrors[code] ?? "Не удалось расшифровать. Можно повторить."
       }
     }
+  }
+
+  async function attachInput(file: File, operation: number) {
+    state.value = "attaching"
+    status.value = "Прикрепляем запись…"
+    const attached = await attachments.attach([file])
+    if (operation !== version) return
+    if (!attached) {
+      status.value = "Не удалось прикрепить запись. Выберите файл ещё раз."
+      return
+    }
+    selectInput(file)
+    status.value = ""
   }
 
   async function start() {
@@ -220,9 +206,7 @@ export function audioInput(
         status.value = "Запись пустая. Попробуйте ещё раз."
         return
       }
-      selectInput(result.file)
-      status.value = "Запись готова."
-      await prepareTranscript(result.file, operation)
+      await attachInput(result.file, operation)
     } catch (cause) {
       if (operation === version) status.value = message(cause)
     } finally {
@@ -240,7 +224,7 @@ export function audioInput(
     state.value = "busy"
     status.value = "Открываем выбор файла…"
     try {
-      const picked = await openFilePicker({ accept: audioAccept })
+      const picked = await openFilePicker({})
       if (operation !== version) return
       if (!picked) {
         status.value = ""
@@ -250,9 +234,7 @@ export function audioInput(
         status.value = "Аудиофайл пуст."
         return
       }
-      selectInput(picked)
-      status.value = "Аудиофайл выбран."
-      await prepareTranscript(picked, operation)
+      await attachInput(picked, operation)
     } catch {
       if (operation === version) status.value = "Не удалось открыть аудиофайл."
     } finally {
@@ -364,21 +346,7 @@ export function audioInput(
   const transcriptView = () => UIColumn(
     sectionTitle("Диктофон"),
     engine.mount(),
-    UIColumn(() => {
-      if (localTranscribe || state.value !== "idle") return []
-      return [
-        localSpeechAvailable && !devSpeech() ? caption(
-          "В режиме Dev запись временно проходит через компьютер. Распознавание выполняется на этом устройстве.",
-        ) : null,
-        localSpeechAvailable && (!devSpeech() || useServer()) ? demoRow("Распознавать на устройстве", () => {
-          devSpeechApproved.value = true
-          preferServer.value = false
-          if (audio.value) void analyzeAudio()
-        }).named("enable-local-speech") : null,
-        useServer() ? caption("Запись отправляется на выбранный сервер.") : devSpeech() ? caption("Распознавание на устройстве.")
-          : caption("Для расшифровки запись отправляется на сервер команды."),
-      ]
-    }),
+    caption(useServer() ? "Расшифровка на подключённом сервере." : "Расшифровка на устройстве."),
     UIColumn(() => {
       const file = audio.value
       switch (state.value) {
@@ -402,7 +370,7 @@ export function audioInput(
           file ? demoRow(playing.value ? "Остановить" : "Прослушать", () => play(file)) : null,
           draft.value.length ? action("Открыть черновик", openDraft).named("open-transcript-draft")
             : file
-              ? demoRow("Расшифровать", () => { void analyzeAudio() }).named("retry-transcription") : null,
+              ? action("Расшифровать", () => { void analyzeAudio() }).named("retry-transcription") : null,
         ]
       }
     }),
@@ -422,19 +390,15 @@ export function audioInput(
   ).style({ gap: 10 })
 
   return {
-    createView, settings, usesServer: useServer,
-    close: (saved: boolean) => { cancel(); if (!saved) setTranscriptInput(meetingId) },
+    createView, settings: openAsrSettings, releaseEngine: engine.release,
+    close: (saved: boolean) => { cancel(); engine.release(); if (!saved) setTranscriptInput(meetingId) },
     suspend: () => { cancel(); tab.value = "transcript" },
     draft: () => draft.value, updateDraft, applyDraft,
-    resume: () => {
-      if (!resumePending || !useServer()) return
-      resumePending = false
-      void analyzeAudio()
-    },
     leave: () => {
       if (state.value !== "idle" || attachments.busy()) return false
       stopPlayback()
       attachments.stop()
+      engine.release()
       return true
     },
     canDictate: dictation,

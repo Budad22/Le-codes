@@ -1,5 +1,6 @@
 // All modules and weights are served by this installation. Audio stays in this worker.
-const assets = new URL("./speech-assets/", self.location.href).href
+let assets
+let speechAsset
 let recognize
 let attribute
 let diarize
@@ -11,19 +12,19 @@ let transcribeTracks
 
 async function prepare() {
   const [archiveResponse, rangeResponse, asrResponse] = await Promise.all([
-    fetch(assets + "sherpa-onnx-wasm-main-speaker-diarization.data"),
-    fetch(assets + "embedding-range.json"),
-    fetch(assets + "asr.json"),
+    fetch(speechAsset(assets, "sherpa-onnx-wasm-main-speaker-diarization.data")),
+    fetch(speechAsset(assets, "embedding-range.json")),
+    fetch(speechAsset(assets, "asr.json")),
   ])
   if (!archiveResponse.ok || !rangeResponse.ok) throw Error("Не удалось загрузить модель голосов")
   const archive = await archiveResponse.arrayBuffer()
   const range = await rangeResponse.json()
   const initialized = new Promise((resolve, reject) => {
-    self.Module = { locateFile: name => assets + name, getPreloadedPackage: () => archive,
+    self.Module = { locateFile: name => speechAsset(assets, name), getPreloadedPackage: () => archive,
       onRuntimeInitialized: resolve, onAbort: reject }
   })
-  importScripts(assets + "sherpa-onnx-speaker-diarization.js",
-                assets + "sherpa-onnx-wasm-main-speaker-diarization.js")
+  importScripts(speechAsset(assets, "sherpa-onnx-speaker-diarization.js"),
+                speechAsset(assets, "sherpa-onnx-wasm-main-speaker-diarization.js"))
   await initialized
   delete self.Module.getPreloadedPackage
   diarize = createOfflineSpeakerDiarization(self.Module, {
@@ -67,6 +68,8 @@ async function transcribe(samples) {
 self.onmessage = async ({ data }) => {
   try {
     if (data.type === "prepare") {
+      assets = data.assets || new URL("./speech-assets/", self.location.href).href
+      ;({ speechAsset } = await import("./speech-assets.mjs"))
       await prepare()
       self.postMessage({ ready: true })
     } else if (data.type === "transcribe") {

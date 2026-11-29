@@ -1,6 +1,5 @@
 {
   "name": "Keep account ownership open through a payment until the owner identifies their account",
-  "fixtures": {"recap.server.ts#queueRecap":{"json":{"ok":true,"result":1}},"recap.server.ts#recapResult":{"json":{"ok":true,"result":{"state":"done","result":"{\"summary\":\"Учитывали аккаунт одного участника.\",\"questions\":[{\"text\":\"Чьи аккаунты учитывались в пополнениях?\",\"turnIds\":[1,3]}]}"}}}},
   "steps": [
     {"tap":"new-meeting"},
     {"tap":"speaker-0"},

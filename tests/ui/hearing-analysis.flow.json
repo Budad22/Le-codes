@@ -2,10 +2,6 @@
   "name": "Open the saved protocol, connect a hearing server and link its findings",
   "width": 320,
   "fixtures": {
-    "recap.server.ts#queueRecap": { "json": { "ok": true, "result": 1 } },
-    "recap.server.ts#recapResult": { "json": { "ok": true, "result": {
-      "state": "done", "result": "{\"summary\":\"Участники разошлись в том, кому передали акт.\",\"questions\":[]}"
-    } } },
     "https://100.91.51.27:8444/v1/hearing/analysis": {
       "status": 200,
       "json": {
@@ -118,7 +114,7 @@
         "notText": "Эта ссылка недоступна?"
       }
     },
-    { "expect": { "text": "Участники разошлись в том, кому передали акт.", "notText": "Найти несовпадения" } },
+    { "expect": { "text": "Пересказ составлен на устройстве.", "notText": "Найти несовпадения" } },
     {
       "tap": "protocol-question-source",
       "expect": {

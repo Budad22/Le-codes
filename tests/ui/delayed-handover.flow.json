@@ -1,6 +1,5 @@
 {
   "name": "Show an undecided key handover and dismiss the question after custody is confirmed",
-  "fixtures": {"recap.server.ts#queueRecap":{"json":{"ok":true,"result":1}},"recap.server.ts#recapResult":{"json":{"ok":true,"result":{"state":"done","result":"{\"summary\":\"Ключ передали охране.\",\"questions\":[{\"text\":\"Кто из участников подтвердил, что ключ передаётся охране, и какая дата получения ключа была упомянута?\",\"turnIds\":[5]}]}"}}}},
   "steps": [
     {"tap":"new-meeting"},
     {"tap":"speaker-0"},

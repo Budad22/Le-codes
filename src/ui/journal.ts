@@ -1,4 +1,5 @@
 import { protocolScreen } from "./protocol"
+import { openAsrSettings } from "./transcription-settings"
 import { openHearingServerSettings } from "./analysis-settings"
 import { audioFiles } from "./audio-files"
 import { modelRecapVersion } from "../meeting/recap"
@@ -280,8 +281,19 @@ function showEntry(entry: Entry, edit: EditMeeting, startAt?: Question) {
     }))
   }
 
-  const toolbarButton = { flexGrow: 1, flexShrink: 0, px: 4,
-    $pressed: { bgColor: ink.selection, opacity: 0.65, duration: 110 } } as const
+  const toolbarButton = { flexGrow: 1, flexShrink: 0, px: 4 } as const
+  const held = signal("")
+  function navigationButton(label: string, open: () => void) {
+    const release = () => { if (held.value === label) held.value = "" }
+    return smallButton(label, () => {
+      release()
+      more.value = false
+      open()
+    }, () => held.value === label, fontSize).style(toolbarButton).onTouchStart(event => {
+      held.value = label
+      event.track({ claim: false, onEnd: release, onCancel: release })
+    })
+  }
   return frame(UIColumn(
     UIColumn(
       UIRow(
@@ -311,6 +323,10 @@ function showEntry(entry: Entry, edit: EditMeeting, startAt?: Question) {
           saveMeeting({ ...current.value, folders: selected })
         }, current.value.folders)
       }).named("move-meeting"),
+      demoRow("Сервер расшифровки", () => {
+        more.value = false
+        void openAsrSettings()
+      }).named("saved-asr-settings"),
       demoRow("Сервер разбора", () => {
         more.value = false
         void openHearingServerSettings()
@@ -328,10 +344,8 @@ function showEntry(entry: Entry, edit: EditMeeting, startAt?: Question) {
       border: "1px solid " + ink.border,
       display: () => more.value && !selection.isActive() && !tabs.questionsOpen() ? "flex" : "none" }),
     UIRow(
-      writable ? smallButton("Править", () => edit(current.value), undefined, fontSize)
-        .style(toolbarButton).named("edit-transcript") : null,
-      smallButton("Протокол", openProtocol, undefined, fontSize)
-        .style(toolbarButton).named("saved-protocol"),
+      writable ? navigationButton("Править", () => edit(current.value)).named("edit-transcript") : null,
+      navigationButton("Протокол", openProtocol).named("saved-protocol"),
       writable ? smallButton("Ещё", () => { more.value = !more.value }, () => more.value, fontSize)
         .style(toolbarButton).named("saved-meeting-more") : null,
     ).style({ px: 8, pt: 7, pb: "comfort-bottom", gap: 4,

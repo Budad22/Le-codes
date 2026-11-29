@@ -1,31 +1,61 @@
 {
   "name": "Transcribe audio and wait for the user to request a protocol before analyzing it",
-  "clients": { "phone": {} },
+  "clients": {
+    "phone": {}
+  },
   "fixtures": {
-    "contest-asr.server.ts#queueRecognition": { "json": { "ok": true, "result": 1 } },
-    "contest-asr.server.ts#recognitionResult": { "json": { "ok": true, "result": {
-      "state": "done", "result": "[{\"id\":\"a\",\"text\":\"Подрядчик подписал акт в 18:40.\",\"speakerId\":\"one\",\"startMs\":0,\"endMs\":1200},{\"id\":\"b\",\"text\":\"Подрядчик подписал акт в 18:50.\",\"speakerId\":\"two\",\"startMs\":1400,\"endMs\":2900}]"
-    } } },
-    "contest-asr.server.ts#releaseRecognition": { "json": { "ok": true } },
-    "recap.server.ts#queueRecap": { "json": { "ok": true, "result": 1 } },
-    "recap.server.ts#recapResult": { "json": { "ok": true, "result": {
-      "state": "done", "result": "{\"summary\":\"Участники назвали разное время подписания акта.\",\"questions\":[{\"turnIds\":[1],\"text\":\"Где хранится подписанный акт?\"}]}"
-    } } },
-    "recap.server.ts#releaseRecap": { "json": { "ok": true } }
+    "https://asr.example.test/v1/transcriptions/cccccccccccccccccccccccccccccccc": {
+      "status": 200,
+      "json": {
+        "state": "done",
+        "turns": [
+          {
+            "id": "a",
+            "text": "Подрядчик подписал акт в 18:40.",
+            "speakerId": "one",
+            "startMs": 0,
+            "endMs": 1200
+          },
+          {
+            "id": "b",
+            "text": "Подрядчик подписал акт в 18:50.",
+            "speakerId": "two",
+            "startMs": 1400,
+            "endMs": 2900
+          }
+        ]
+      }
+    },
+    "https://asr.example.test/v1/transcriptions": {
+      "status": 202,
+      "json": {
+        "id": "cccccccccccccccccccccccccccccccc"
+      }
+    },
+    "https://asr.example.test/v1/health": {
+      "json": {
+        "ready": true
+      }
+    }
   },
   "steps": [
-    { "client": "phone", "tap": "new-meeting" },
-    { "client": "phone", "tap": "open-audio-input" },
-    { "client": "phone", "pick": "../fixtures/audio/witness-motion.mp3", "tap": "import-audio", "expect": { "node": "apply-transcript-draft" } },
-    { "client": "phone", "tap": "apply-transcript-draft", "expect": { "node": "chat-input", "notNode": "protocol-title" } },
-    { "client": "phone", "tap": "questions-tab", "expect": { "text": "Открытых вопросов нет.", "notNode": "writing-note" } },
-    { "restart": "phone" },
-    { "client": "phone", "offline": true },
-    { "client": "phone", "tap": "unfiled-folder" },
-    { "client": "phone", "tap": "folder-entry" },
-    { "client": "phone", "tap": "saved-protocol", "expect": { "node": "retry-hearing-recap", "notText": "Участники назвали разное время подписания акта." } },
-    { "client": "phone", "offline": false },
-    { "client": "phone", "tap": "retry-hearing-recap", "expect": { "text": "Участники назвали разное время подписания акта.", "notNode": "retry-hearing-recap" } },
-    { "client": "phone", "expect": { "text": "Где хранится подписанный акт?" } }
+    {"client": "phone", "tap": "new-meeting"},
+    {"client": "phone", "tap": "meeting-options"},
+    {"client": "phone", "tap": "asr-settings"},
+    {"client": "phone", "type": "asr-origin", "text": "https://asr.example.test"},
+    {"client": "phone", "type": "asr-token", "text": "tttttttttttttttttttttttttttttttt"},
+    {"client": "phone", "tap": "connect-asr"},
+    {"client": "phone", "tap": "screen-back"},
+    {"client": "phone", "tap": "open-audio-input"},
+    {"client": "phone", "pick": "../fixtures/audio/witness-motion.mp3", "tap": "import-audio", "expect": {"node": "retry-transcription", "notNode": "apply-transcript-draft"}},
+    {"client": "phone", "tap": "retry-transcription", "expect": {"node": "apply-transcript-draft"}},
+    {"client": "phone", "tap": "apply-transcript-draft", "expect": {"node": "chat-input", "notNode": "protocol-title"}},
+    {"client": "phone", "tap": "questions-tab", "expect": {"text": "Открытых вопросов нет.", "notNode": "writing-note"}},
+    {"restart": "phone"},
+    {"client": "phone", "offline": true},
+    {"client": "phone", "tap": "unfiled-folder"},
+    {"client": "phone", "tap": "folder-entry"},
+    {"client": "phone", "tap": "saved-protocol", "expect": {"text": "18:40", "notNode": "transcribe-next-audio"}},
+    {"client": "phone", "expect": {"text": "Какое время подтверждает источник?"}}
   ]
 }

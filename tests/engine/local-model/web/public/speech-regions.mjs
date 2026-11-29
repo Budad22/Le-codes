@@ -1,3 +1,4 @@
+import { speechAsset } from "./speech-assets.mjs"
 export const sampleRate = 16000
 const frame = 512
 const context = 64
@@ -5,8 +6,8 @@ const batchSize = 256
 const longPause = 3 * sampleRate
 const speechPadding = Math.round(.7 * sampleRate)
 export async function prepareSpeechRegions(assets) {
-  const ort = await import(assets + "ort.wasm.min.mjs")
-  const model = await ort.InferenceSession.create(assets + "silero-vad.onnx", {executionProviders: ["wasm"]})
+  const ort = await import(speechAsset(assets, "ort.wasm.min.mjs"))
+  const model = await ort.InferenceSession.create(speechAsset(assets, "silero-vad.onnx"), {executionProviders: ["wasm"]})
   return async function speechRegions(samples) {
     const frames = Math.ceil(samples.length / frame)
     const result = []

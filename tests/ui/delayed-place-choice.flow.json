@@ -1,6 +1,5 @@
 {
   "name": "Keep a choice of meeting place until the participants select one",
-  "fixtures": {"recap.server.ts#queueRecap":{"json":{"ok":true,"result":1}},"recap.server.ts#recapResult":{"json":{"ok":true,"result":{"state":"done","result":"{\"summary\":\"Пересказ готов.\",\"questions\":[{\"text\":\"Какой вариант выберут участники?\",\"turnIds\":[1,3]}]}"}}}},
   "steps": [
     {"tap":"new-meeting"},
     {"tap":"speaker-0"},
@@ -29,7 +28,7 @@
     {"tap":"send-message"},
     {"tap":"questions-tab","expect":{"text":"Открытых вопросов нет."}},
     {"tap":"dialogue-tab"},
-    {"tap":"open-review","expect":{"text":"Пересказ готов.","notText":"Какой вариант выберут участники?"}},
+    {"tap":"open-review","expect":{"node":"protocol-summary-source-0","notText":"Какой вариант выберут участники?"}},
     {"expect":{"text":"Открытых вопросов нет.","notText":"Какой вариант выберут участники?"}}
   ]
 }

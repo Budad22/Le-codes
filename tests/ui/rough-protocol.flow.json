@@ -1,8 +1,5 @@
 {
   "name": "Read a rough dialogue as a full recap without a main-thought label",
-  "fixtures": {
-    "recap.server.ts#queueRecap": { "status": 503, "json": { "ok": false, "status": 503 } }
-  },
   "steps": [
     { "tap": "new-meeting" },
     { "type": "chat-input", "text": "Так, ну, подлинник акта в архиве. В папке копия." },

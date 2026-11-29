@@ -1,3 +1,4 @@
+import { speechAsset, wasmPaths } from "./speech-assets.mjs"
 import { gigaFeatures, normalizeSpeechLevel } from "./giga-features.mjs"
 
 async function read(url) {
@@ -25,10 +26,10 @@ function expand(packed, manifest) {
 
 async function load(assets, ort) {
   const [manifest, binary] = await Promise.all([
-    read(assets + "weights.json").then(r => r.json()),
-    read(assets + "weights.q4").then(r => r.arrayBuffer()),
+    read(speechAsset(assets, "weights.json")).then(r => r.json()),
+    read(speechAsset(assets, "weights.q4")).then(r => r.arrayBuffer()),
   ])
-  return ort.InferenceSession.create(assets + "model.onnx", {
+  return ort.InferenceSession.create(speechAsset(assets, "model.onnx"), {
     executionProviders: ["wasm"],
     externalData: [{ path: "giga-weights.bin", data: expand(new Uint8Array(binary), manifest) }],
   })
@@ -67,10 +68,10 @@ export function decode(data, frames, tokens, offset) {
 }
 
 export async function prepareRecognizer(assets) {
-  const ort = await import(assets + "ort.wasm.min.mjs")
-  ort.env.wasm.wasmPaths = assets
+  const ort = await import(speechAsset(assets, "ort.wasm.min.mjs"))
+  ort.env.wasm.wasmPaths = wasmPaths(assets)
   ort.env.wasm.numThreads = 1
-  const [model, alphabet] = await Promise.all([load(assets, ort), read(assets + "tokens.txt").then(r => r.text())])
+  const [model, alphabet] = await Promise.all([load(assets, ort), read(speechAsset(assets, "tokens.txt")).then(r => r.text())])
   const tokens = alphabet.trimEnd().split(/\r?\n/).map(line => line.slice(0, line.lastIndexOf(" ")))
   return async (samples, progress) => {
     const words = []

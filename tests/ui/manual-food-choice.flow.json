@@ -1,6 +1,5 @@
 {
   "name": "Keep both sources when the model repeats the food question with a single citation",
-  "fixtures": {"recap.server.ts#queueRecap":{"json":{"ok":true,"result":1}},"recap.server.ts#recapResult":{"json":{"ok":true,"result":{"state":"done","result":"{\"summary\":\"Пересказ готов.\",\"questions\":[{\"text\":\"Что участники выберут на обед?\",\"turnIds\":[2]}]}"}}}},
   "steps": [
     {"tap":"new-meeting"},
     {"type":"chat-input","text":"Хочу пиццу"},
@@ -10,7 +9,7 @@
     {"tap":"send-message"},
     {"tap":"questions-tab","expect":{"text":"Что в итоге закажут участники?"}},
     {"tap":"dialogue-tab"},
-    {"tap":"open-review","expect":{"text":"Пересказ готов.","notText":"Что участники выберут на обед?"}},
+    {"tap":"open-review","expect":{"node":"protocol-summary-source-0","notText":"Что участники выберут на обед?"}},
     {"expect":{"node":"protocol-question-source"}},
     {"expect":{"text":"Что в итоге закажут участники?"}},
     {"tap":"protocol-question-source"},

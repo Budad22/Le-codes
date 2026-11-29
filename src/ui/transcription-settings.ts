@@ -1,17 +1,25 @@
 import {
-  checkTranscriptionConnection, saveTranscriptionConnection, transcriptionConnection,
+  readTranscriptionConnection, checkTranscriptionConnection, saveTranscriptionConnection, transcriptionConnection,
 } from "../meeting/transcription"
 import type { TranscriptionConnection } from "../meeting/transcription"
 import { action, caption, heading, ink, page, sectionTitle } from "./notebook"
 import { smallButton } from "./dialogue"
 import { writingStatus } from "./writing-status"
 
+export const asrConnection = signal<TranscriptionConnection | null>(null)
+export const asrConnectionReady = readTranscriptionConnection().then(saved => { asrConnection.value = saved })
+
+export async function openAsrSettings() {
+  await asrConnectionReady
+  openTranscriptionSettings(asrConnection.value ?? await readTranscriptionConnection(true), value => { asrConnection.value = value })
+}
+
 export function openTranscriptionSettings(
   current: TranscriptionConnection | null, update: (value: TranscriptionConnection | null) => void,
 ) {
   openServerSettings({
     title: "Сервер расшифровки",
-    detail: "СудПом готов расшифровывать записи. Здесь можно подключить свой сервер.",
+    detail: "По умолчанию запись расшифровывается на устройстве. Подключите сервер, чтобы отправлять ему выбранные записи.",
     prefix: "asr",
     current,
     parse: transcriptionConnection,
