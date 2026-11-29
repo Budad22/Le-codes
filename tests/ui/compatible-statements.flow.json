@@ -15,6 +15,6 @@
     {"type":"chat-input","text":"Семь."},
     {"tap":"send-message"},
     {"tap":"open-review"},
-    {"tap":"find-hearing-disagreements","expect":{"text":"Новых несовпадений нет.","notNode":"protocol-question-source"}}
+    {"expect":{"text":"Открытых вопросов нет.","notNode":"protocol-question-source"}}
   ]
 }

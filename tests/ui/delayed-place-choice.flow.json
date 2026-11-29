@@ -30,6 +30,6 @@
     {"tap":"questions-tab","expect":{"text":"Открытых вопросов нет."}},
     {"tap":"dialogue-tab"},
     {"tap":"open-review","expect":{"text":"Пересказ готов.","notText":"Какой вариант выберут участники?"}},
-    {"tap":"find-hearing-disagreements","expect":{"notText":"Какой вариант выберут участники?"}}
+    {"expect":{"text":"Открытых вопросов нет.","notText":"Какой вариант выберут участники?"}}
   ]
 }

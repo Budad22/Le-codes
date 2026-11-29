@@ -15,7 +15,7 @@
     { "tap": "source-turn-2", "expect": { "text": "Хочу роллы" } },
     { "tap": "screen-back", "expect": { "text": "Краткий протокол" } },
     { "expect": { "text": "Что в итоге закажут участники?" } },
-    { "tap": "find-hearing-disagreements", "expect": { "text": "Найденные вопросы уже в протоколе." } },
+    { "expect": { "node": "protocol-question-source" } },
     { "tap": "protocol-question-source", "expect": { "text": "Исходные реплики" } },
     { "tap": "source-turn-1", "expect": { "text": "Хоч упиццы" } },
     { "tap": "source-turn-2", "expect": { "text": "Хочу роллы" } },

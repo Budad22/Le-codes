@@ -38,7 +38,7 @@
     {"tap":"questions-tab","expect":{"text":"Открытых вопросов нет."}},
     {"tap":"dialogue-tab"},
     {"tap":"open-review","expect":{"text":"Пересказ готов.","notText":"Какую сумму заложили на печать буклетов?"}},
-    {"tap":"find-hearing-disagreements","expect":{"notText":"Какую сумму заложили на печать буклетов?"}},
+    {"expect":{"text":"Открытых вопросов нет.","notText":"Какую сумму заложили на печать буклетов?"}},
     {"tap":"screen-back"},
     {"tap":"open-review","expect":{"text":"Пересказ готов.","notText":"Какую сумму заложили на печать буклетов?"}}
   ]

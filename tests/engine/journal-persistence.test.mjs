@@ -17,6 +17,14 @@ const entry = {
   questions: [{ id: "question", text: "Где оригинал?", turnIds: ["first", "second"] }],
 }
 
+test("restores a completed server check with its questions and accepts older histories", () => {
+  const analysisOrigin = "https://review.example.org"
+  const checked = decodeHistory(encode([{ ...entry, analysisOrigin }])).journal.entries[0]
+  assert.equal(checked.analysisOrigin, analysisOrigin)
+  assert.deepEqual(checked.questions, entry.questions)
+  assert.equal(decodeHistory(encode([entry])).journal.entries[0].analysisOrigin, undefined)
+})
+
 test("keeps intact hearings when a saved hearing or link is damaged", () => {
   const detached = { ...entry, id: "bad-link", messages: [entry.messages[0]] }
   const duplicate = { ...entry, title: "Дубликат" }

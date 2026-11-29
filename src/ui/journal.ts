@@ -215,7 +215,7 @@ function showEntry(entry: Entry, edit: EditMeeting, startAt?: Question) {
   function saveDialogue(next: Pick<Entry, "messages" | "questions">) {
     const item = current.value
     const questions = refreshChatQuestions(next.messages, next.questions)
-    try { saveMeeting({ ...item, ...next, questions, summary: "", summaryPoints: undefined, summaryVersion: undefined, revision: (item.revision ?? 1) + 1 }) }
+    try { saveMeeting({ ...item, ...next, questions, summary: "", summaryPoints: undefined, summaryVersion: undefined, analysisOrigin: undefined, revision: (item.revision ?? 1) + 1 }) }
     catch { return false }
     return true
   }
@@ -272,10 +272,10 @@ function showEntry(entry: Entry, edit: EditMeeting, startAt?: Question) {
       const latest = journal.value.entries.find(saved => saved.id === entry.id)
       if (!latest || !historyWritable()) return
       withReview(latest, review, modelRecapVersion)
-    }, questions => {
+    }, (questions, checkedOrigin) => {
       const latest = journal.value.entries.find(saved => saved.id === entry.id)
       if (!latest) return false
-      try { saveMeeting({ ...latest, questions }); return true }
+      try { saveMeeting({ ...latest, questions, analysisOrigin: checkedOrigin ?? latest.analysisOrigin }); return true }
       catch { return false }
     }))
   }

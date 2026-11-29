@@ -9,6 +9,7 @@ export type Entry = {
   questions: Question[]
   summary: string
   summaryVersion?: number
+  analysisOrigin?: string
   summaryPoints?: readonly SummaryPoint[]
   folders: string[]
   revision?: number
@@ -77,7 +78,8 @@ function readEntry(value: unknown): Entry {
   const summaryVersion = typeof value.summaryVersion === "number" ? value.summaryVersion : undefined
   const folders = [...new Set((value.folders as string[] | undefined) ?? (folder ? [folder] : []))].filter(Boolean)
   const displayTitle = title === "Встреча от " + date ? "Заседание от " + date : title
-  const base = { id, date, title: displayTitle, summary, summaryVersion, folders, speakers, revision,
+  const analysisOrigin = typeof value.analysisOrigin === "string" ? value.analysisOrigin : undefined
+  const base = { id, date, title: displayTitle, summary, summaryVersion, analysisOrigin, folders, speakers, revision,
     audioName, exampleAudioId, audioDevice, audioJob }
   if (value.messages === undefined && value.questions === undefined) {
     if (!pair(value.quotes, text) || !text(value.question) || !(value.note === undefined || text(value.note))

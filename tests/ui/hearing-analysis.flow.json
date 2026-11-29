@@ -2,7 +2,10 @@
   "name": "Open the saved protocol, connect a hearing server and link its findings",
   "width": 320,
   "fixtures": {
-    "recap.server.ts#queueRecap": { "status": 503, "json": { "ok": false, "status": 503 } },
+    "recap.server.ts#queueRecap": { "json": { "ok": true, "result": 1 } },
+    "recap.server.ts#recapResult": { "json": { "ok": true, "result": {
+      "state": "done", "result": "{\"summary\":\"Участники разошлись в том, кому передали акт.\",\"questions\":[]}"
+    } } },
     "https://100.91.51.27:8444/v1/hearing/analysis": {
       "status": 200,
       "json": {
@@ -110,17 +113,12 @@
       }
     },
     {
-      "tap": "find-hearing-disagreements",
       "expect": {
-        "text": "Добавлено вопросов: 1",
+        "text": "Был ли акт передан представителю?",
         "notText": "Эта ссылка недоступна?"
       }
     },
-    {
-      "expect": {
-        "text": "Был ли акт передан представителю?"
-      }
-    },
+    { "expect": { "text": "Участники разошлись в том, кому передали акт.", "notText": "Найти несовпадения" } },
     {
       "tap": "protocol-question-source",
       "expect": {
@@ -140,20 +138,29 @@
       }
     },
     {
-      "tap": "find-hearing-disagreements",
       "expect": {
-        "text": "Найденные вопросы уже в протоколе."
+        "node": "protocol-question-source"
       }
     },
     {
       "tap": "screen-back"
     },
+    { "offline": true },
     {
       "tap": "saved-protocol",
       "expect": {
-        "text": "Был ли акт передан представителю?"
+        "text": "Был ли акт передан представителю?",
+        "notText": "Сервер разбора недоступен."
       }
     },
+    { "tap": "screen-back" },
+    { "tap": "edit-transcript" },
+    { "type": "chat-input", "text": "Секретарь проверит архив." },
+    { "tap": "send-message" },
+    { "tap": "open-review", "expect": { "text": "Сервер разбора недоступен.", "notNode": "find-hearing-disagreements" } },
+    { "expect": { "text": "Пересказ составлен на устройстве." } },
+    { "tap": "screen-back" },
+    { "offline": false },
     {
       "tap": "screen-back"
     },
@@ -173,9 +180,9 @@
       "tap": "saved-protocol",
       "expect": {
         "text": "Был ли акт передан представителю?",
-        "node": "find-hearing-disagreements"
+        "notNode": "find-hearing-disagreements"
       }
     },
-    { "tap": "find-hearing-disagreements", "expect": { "text": "Новых несовпадений нет." } }
+    { "expect": { "notText": "Ищем несовпадения…" } }
   ]
 }

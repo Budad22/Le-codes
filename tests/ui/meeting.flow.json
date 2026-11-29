@@ -23,7 +23,7 @@
     { "tap": "screen-back" },
     { "tap": "home-examples" },
     { "tap": "example-0", "expect": { "text": "Чьи аккаунты учитывались в пополнениях?" } },
-    { "tap": "open-review", "expect": { "text": "Краткий протокол", "notText": "Готовим пересказ всего диалога" } },
+    { "tap": "open-review", "expect": { "text": "Краткий протокол", "notText": "Готовим краткий пересказ и ищем несовпадения" } },
     { "expect": { "text": "Уточнили, что речь шла об аккаунтах одного человека.", "node": "protocol-summary-source-2" } },
     { "tap": "screen-back" },
     { "tap": "jump-to-question", "expect": { "text": "Это с вас троих" } },

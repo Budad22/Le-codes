@@ -11,7 +11,7 @@
     {"tap":"questions-tab","expect":{"text":"Как менялась сумма ежедневных пополнений?"}},
     {"tap":"dialogue-tab"},
     {"tap":"open-review","expect":{"text":"Пересказ готов."}},
-    {"tap":"find-hearing-disagreements","expect":{"text":"Найденные вопросы уже в протоколе."}},
+    {"expect":{"node":"protocol-question-source"}},
     {"expect":{"text":"Как менялась сумма ежедневных пополнений?"}},
     {"tap":"protocol-question-source"},
     {"tap":"source-turn-1","expect":{"text":"Насколько эта цифра пополнялась каждый день?"}},

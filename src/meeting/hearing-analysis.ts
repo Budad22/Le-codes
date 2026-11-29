@@ -73,7 +73,20 @@ export async function checkHearingServer(connection: TranscriptionConnection) {
 
 export type HearingFinding = Pick<Question, "text" | "turnIds" | "askTurnIds">
 
-export async function findHearingDisagreements(
+const checks = new WeakMap<readonly Message[], { connection: TranscriptionConnection; result: Promise<HearingFinding[]> }>()
+
+export function findHearingDisagreements(connection: TranscriptionConnection, messages: readonly Message[]) {
+  const existing = checks.get(messages)
+  if (existing?.connection.origin === connection.origin && existing.connection.token === connection.token) return existing.result
+  const result = requestFindings(connection, messages).catch(error => {
+    if (checks.get(messages)?.result === result) checks.delete(messages)
+    throw error
+  })
+  checks.set(messages, { connection, result })
+  return result
+}
+
+async function requestFindings(
   connection: TranscriptionConnection, messages: readonly Message[],
 ): Promise<HearingFinding[]> {
   const source = messages.filter(message => message.text.trim())

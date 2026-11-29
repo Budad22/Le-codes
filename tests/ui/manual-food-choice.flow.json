@@ -11,7 +11,7 @@
     {"tap":"questions-tab","expect":{"text":"Что в итоге закажут участники?"}},
     {"tap":"dialogue-tab"},
     {"tap":"open-review","expect":{"text":"Пересказ готов.","notText":"Что участники выберут на обед?"}},
-    {"tap":"find-hearing-disagreements","expect":{"text":"Найденные вопросы уже в протоколе."}},
+    {"expect":{"node":"protocol-question-source"}},
     {"expect":{"text":"Что в итоге закажут участники?"}},
     {"tap":"protocol-question-source"},
     {"tap":"source-turn-1","expect":{"text":"Хочу пиццу"}},

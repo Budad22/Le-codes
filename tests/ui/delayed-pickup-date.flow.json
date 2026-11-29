@@ -25,6 +25,6 @@
     {"tap":"questions-tab","expect":{"text":"Открытых вопросов нет."}},
     {"tap":"dialogue-tab"},
     {"tap":"open-review","expect":{"text":"Пересказ готов.","notText":"В какой день это произошло?"}},
-    {"tap":"find-hearing-disagreements","expect":{"notText":"В какой день это произошло?"}}
+    {"expect":{"text":"Открытых вопросов нет.","notText":"В какой день это произошло?"}}
   ]
 }

@@ -42,6 +42,7 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
   let summary = initial?.summary ?? ""
   let summaryPoints = initial?.summaryPoints
   let summaryVersion = initial?.summaryVersion
+  let analysisOrigin = initial?.analysisOrigin
   let revision = initial?.revision ?? 1
   let closed = false
   let stored = !!initial
@@ -50,7 +51,7 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
   const saveFailed = signal(false)
   let audioScreen: UIScreen | undefined
 
-  function store(draft: Pick<Entry, "messages" | "questions" | "summary" | "summaryPoints" | "summaryVersion" | "revision"> = {
+  function store(draft: Pick<Entry, "messages" | "questions" | "summary" | "summaryPoints" | "summaryVersion" | "analysisOrigin" | "revision"> = {
     messages: messages.value, questions: questions.value, summary, summaryPoints, summaryVersion, revision,
   }, force = false) {
     if (!draft.messages.length && !stored && !force) return
@@ -58,8 +59,10 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
       id, date, title: initial?.title || "Заседание от " + date,
       ...draft, speakers: names.value, folders: folders.value, audioName: audioName.value,
       exampleAudioId: exampleAudioId.value,
+      analysisOrigin: draft.messages === messages.value ? draft.analysisOrigin ?? analysisOrigin : undefined,
     }
     saveMeeting(entry)
+    analysisOrigin = entry.analysisOrigin
     stored = true
     saveFailed.value = false
   }
@@ -79,7 +82,7 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
   }
 
   const readProtocol = () => ({ messages: messages.value, questions: questions.value, speakers: names.value,
-    summary, summaryPoints, summaryVersion })
+    summary, summaryPoints, summaryVersion, analysisOrigin })
   function saveModelRecap(review: ModelReview) {
     const next = reconcileReviewQuestions(review, messages.value, questions.value, nextId)
     try { store({ messages: messages.value, questions: next, summary: review.summary,
@@ -90,8 +93,8 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
     summaryVersion = modelRecapVersion
     questions.value = next
   }
-  function saveQuestions(next: Question[]) {
-    try { store({ messages: messages.value, questions: next, summary, summaryPoints, summaryVersion, revision }) }
+  function saveQuestions(next: Question[], checkedOrigin?: string) {
+    try { store({ messages: messages.value, questions: next, summary, summaryPoints, summaryVersion, revision, analysisOrigin: checkedOrigin }) }
     catch { return false }
     questions.value = next
     return true

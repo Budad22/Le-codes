@@ -28,7 +28,7 @@
     { "type": "chat-input", "text": "Документы я получил в среду." },
     { "tap": "send-message" },
     { "tap": "open-review", "expect": { "text": "В какой день были получены документы?" } },
-    { "tap": "find-hearing-disagreements", "expect": { "text": "Найденные вопросы уже в протоколе." } },
+    { "expect": { "node": "protocol-question-source" } },
     { "tap": "protocol-question-source", "expect": { "text": "Исходные реплики" } },
     { "tap": "source-turn-1", "expect": { "text": "Я получил документы в понедельник." } },
     { "tap": "source-turn-2", "expect": { "text": "Документы я получил в среду." } }

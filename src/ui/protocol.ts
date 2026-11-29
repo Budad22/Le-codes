@@ -4,6 +4,7 @@ import type { SummaryPoint } from "../contracts/meeting-engine"
 import { analyzeExample } from "../meeting/examples"
 import { analyzeHearingLocally, linkedHearingQuestions, hearingSummaryVersion } from "../meeting/hearing-review"
 import { findHearingDisagreements, mergeHearingFindings, readHearingServer } from "../meeting/hearing-analysis"
+import type { HearingFinding } from "../meeting/hearing-analysis"
 import { modelRecapVersion, reviewWithModel } from "../meeting/recap"
 import { isAnsweredSuggestion } from "../meeting/later-answer"
 import type { ModelReview } from "../meeting/recap"
@@ -14,6 +15,7 @@ type ProtocolData = {
   summary: string
   summaryPoints?: readonly SummaryPoint[]
   summaryVersion?: number
+  analysisOrigin?: string
   messages: Message[]
   questions: Question[]
   speakers?: [string, string]
@@ -49,10 +51,11 @@ export function protocolScreen(
   read: () => ProtocolData,
   answer: ((question: Question) => void) | undefined,
   saveRecap: (review: ModelReview) => void,
-  saveQuestions: (questions: Question[]) => boolean,
+  saveQuestions: (questions: Question[], checkedOrigin?: string) => boolean,
   openNextAudio?: () => void,
 ) {
   let closed = false
+  let opened = false
   const back = () => {
     closed = true
     Router.pop()
@@ -106,27 +109,33 @@ export function protocolScreen(
     }
   }
 
-  async function runAnalysis() {
-    if (closed || checking.value || !displayedRecap.value) return
-    const snapshot = read().messages
-    if (snapshot.filter(message => message.text.trim()).length < 2) {
-      analysisStatus.value = "Добавьте хотя бы две реплики."
-      return
-    }
+  async function prepareProtocol() {
+    if (closed || checking.value || pending.value) return
+    const data = read()
+    const snapshot = data.messages
+    const recap = runRecap()
+    if (!answer || snapshot.filter(message => message.text.trim()).length < 2) return recap
     checking.value = true
     analysisStatus.value = ""
     try {
       const connection = await readHearingServer()
-      if (closed) return
-      const turns = dialogueForReview(snapshot)
-      const remote = connection ? (await findHearingDisagreements(connection, snapshot))
-        .filter(item => !isAnsweredSuggestion(turns, item.turnIds, item.text)) : []
-      if (closed) return
-      const current = read()
-      if (current.messages !== snapshot) {
-        analysisStatus.value = "Диалог изменился. Запустите разбор снова."
-        return
+      if (closed || read().messages !== snapshot) return
+      let remote: HearingFinding[] = []
+      let checkedOrigin: string | undefined
+      if (connection && connection.origin !== data.analysisOrigin) {
+        try {
+          const findings = await findHearingDisagreements(connection, snapshot)
+          const turns = dialogueForReview(snapshot)
+          remote = findings.filter(item => !isAnsweredSuggestion(turns, item.turnIds, item.text))
+          checkedOrigin = connection.origin
+        } catch (cause) {
+          analysisStatus.value = cause instanceof Error ? cause.message : "Не удалось выполнить разбор на сервере."
+        }
       }
+      // Merge into the questions saved by the recap, whichever request finishes first.
+      await recap
+      const current = read()
+      if (closed || current.messages !== snapshot) return
       let sequence = current.questions.length
       const local = linkedQuestions.value
       const known = [...remote, ...current.questions.filter(question => question.suggested)]
@@ -139,13 +148,9 @@ export function protocolScreen(
         registered.add(id)
         return id
       })
-      const added = questions.length - current.questions.length
-      if (added && !saveQuestions(questions)) {
+      if ((checkedOrigin || questions.length !== current.questions.length) && !saveQuestions(questions, checkedOrigin)) {
         analysisStatus.value = "Не удалось сохранить результаты разбора."
-        return
       }
-      analysisStatus.value = added ? "Добавлено вопросов: " + added
-        : local.length || remote.length ? "Найденные вопросы уже в протоколе." : "Новых несовпадений нет."
     } catch (cause) {
       analysisStatus.value = cause instanceof Error ? cause.message : "Не удалось выполнить разбор."
     } finally {
@@ -158,19 +163,18 @@ export function protocolScreen(
         fontSize: "clamp(22px, 9.5vw, 33px)", textWrap: "nowrap",
         $landscape: { fontSize: 28, flexGrow: 1 },
       }).named("protocol-title"),
-      answer || openNextAudio ? UIRow(() => [
-        openNextAudio ? smallButton("Расшифровать ещё", () => {
-          closed = true
-          openNextAudio()
-        }).named("transcribe-next-audio") : null,
-        answer && displayedRecap.value ? smallButton(() => checking.value ? "Ищем несовпадения…" : "Найти несовпадения",
-          () => { void runAnalysis() }).named("find-hearing-disagreements") : null,
-      ]).style({ gap: 6, flexWrap: "wrap", display: () => openNextAudio || displayedRecap.value ? "flex" : "none" }) : null,
+      openNextAudio ? smallButton("Расшифровать ещё", () => {
+        closed = true
+        openNextAudio()
+      }).style({ alignSelf: "flex-start" }).named("transcribe-next-audio") : null,
     ).style({ gap: 10, $landscape: { flexDirection: "row", flexWrap: "wrap", alignItems: "center" } }),
-    UIColumn(() => analysisStatus.value ? [caption(analysisStatus.value)] : []),
+    UIColumn(() => {
+      if (analysisStatus.value) return [caption(analysisStatus.value)]
+      return checking.value && displayedRecap.value ? [caption("Ищем несовпадения…")] : []
+    }),
     UIColumn(() => {
       const review = displayedRecap.value
-      if (!review) return [caption(read().messages.length ? "Готовим пересказ всего диалога…" : "Сначала добавьте реплики.")]
+      if (!review) return [caption(read().messages.length ? "Готовим краткий пересказ и ищем несовпадения…" : "Сначала добавьте реплики.")]
       const points = review.summaryPoints
       if (!points?.length) return review.summary.split(/\n+/u).filter(Boolean).map(line => readingText(line))
       return points.map((point, index) => UIColumn(
@@ -184,20 +188,25 @@ export function protocolScreen(
       p: 15, gap: 13, borderRadius: 12, bgColor: ink.surface, border: "1px solid " + ink.border,
       $landscape: { py: 8, gap: 6 },
     }).named("hearing-summary"),
-    UIColumn(() => recapFailed.value ? [
+    UIColumn(() => recapFailed.value && !checking.value ? [
       caption("Пересказ составлен на устройстве."),
-      smallButton("Повторить пересказ", () => { void runRecap() })
+      smallButton("Повторить пересказ", () => { void prepareProtocol() })
         .style({ alignSelf: "flex-start" }).named("retry-hearing-recap"),
     ] : []).style({ gap: 5 }),
     sectionTitle("Вопросы для уточнения"),
     UIColumn(() => {
+      const busy = checking.value || pending.value
       const questions = read().questions.filter(isOpenQuestion)
-      return questions.length ? questions.map(question => questionCard(
+      const cards = questions.map(question => questionCard(
         question, () => openSources(read, question), answer ? () => answer(question) : undefined,
         { sourceName: "protocol-question-source", editName: "protocol-answer" },
-      )) : [caption("Открытых вопросов нет.")]
+      ))
+      return cards.length || busy || analysisStatus.value ? cards : [caption("Открытых вопросов нет.")]
     }).style({ gap: 10 }),
   ], back, { fullWidth: true }).onOpen(() => {
-    if (!recapFailed.value) void runRecap()
+    if (!opened) {
+      opened = true
+      void prepareProtocol()
+    }
   })
 }
