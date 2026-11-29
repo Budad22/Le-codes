@@ -9,7 +9,7 @@
     { "tap": "open-audio-input", "expect": { "text": "Диктофон" } },
     { "tap": "screen-back" },
     { "tap": "open-audio-input", "expect": { "text": "Выбрать аудиофайл" } },
-    { "tap": "audio-to-turns" },
+    { "tap": "screen-back" },
     { "tap": "open-examples" },
     { "tap": "example-0" },
     { "tap": "screen-back" },

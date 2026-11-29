@@ -281,11 +281,7 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
       Router.pop()
       setTimeout(chat.scrollToEnd, 0)
     }
-    audioScreen = page([
-      heading("Аудио"),
-      audio.createView(),
-      action("К диалогу", back).named("audio-to-turns"),
-    ], back).onOpen(audio.resume)
+    audioScreen = page([heading("Аудио"), audio.createView()], back).onOpen(audio.resume)
     if (replace) Router.replace(audioScreen)
     else Router.push(audioScreen)
   }
