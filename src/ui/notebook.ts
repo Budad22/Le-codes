@@ -75,7 +75,10 @@ export function demoRow(label: string, click: () => void) {
   }).onClick(click)
 }
 
-export function frame(content: UINodeChild, back?: () => void, backLabel: string | (() => string) = "Назад") {
+type PageLayout = { fullWidth?: boolean }
+
+export function frame(content: UINodeChild, back?: () => void, backLabel: string | (() => string) = "Назад",
+  layout: PageLayout = {}) {
   const label = typeof backLabel === "string" ? "‹ " + backLabel : () => "‹ " + backLabel()
   const safeSides = { pl: "safe-left", pr: "safe-right" } as const
   const landscapeContent = { maxWidth: 920 }
@@ -96,8 +99,8 @@ export function frame(content: UINodeChild, back?: () => void, backLabel: string
     $landscape: { maxWidth: "100%", ...safeSides },
   }).named("app-header")
   const body = UIColumn(UIColumn(content).style({
-    width: "100%", maxWidth: 680, flexGrow: 1, flexShrink: 1,
-    $landscape: landscapeContent,
+    width: "100%", maxWidth: layout.fullWidth ? "100%" : 680, flexGrow: 1, flexShrink: 1,
+    $landscape: layout.fullWidth ? { maxWidth: "100%" } : landscapeContent,
   })).style({
     width: "100%", flexGrow: 1, flexShrink: 1, flexBasis: 0, alignItems: "center", $landscape: safeSides,
   })
@@ -105,12 +108,13 @@ export function frame(content: UINodeChild, back?: () => void, backLabel: string
   return back ? screen.onBackPressed(back) : screen
 }
 
-export function page(children: UINodeChild[], back?: () => void) {
+export function page(children: UINodeChild[], back?: () => void, layout: PageLayout = {}) {
   return frame(UIScrollable(
     UIColumn(children).style({
-      gap: 16, px: "comfort-x", pt: 24, pb: "comfort-bottom", $landscape: { gap: 12, pt: 12 },
+      gap: 16, px: layout.fullWidth ? 12 : "comfort-x", pt: 24, pb: "comfort-bottom",
+      $landscape: { gap: 12, pt: 12 },
     }),
-  ).style({ flexGrow: 1, flexShrink: 1, flexBasis: 0 }).named("page-content"), back)
+  ).style({ flexGrow: 1, flexShrink: 1, flexBasis: 0 }).named("page-content"), back, undefined, layout)
 }
 
 export function homeIntro() {

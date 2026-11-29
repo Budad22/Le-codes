@@ -117,7 +117,8 @@ export function protocolScreen(
     return data.messages.length ? analyzeHearingLocally(dialogueForReview(data.messages), 1).summary : ""
   })
   return page([
-    heading("Краткий протокол", 33),
+    heading("Краткий протокол", 33)
+      .style({ fontSize: "clamp(22px, 9.5vw, 33px)", textWrap: "nowrap" }).named("protocol-title"),
     UIColumn(() => pending.value ? [caption("Готовим пересказ всего диалога…")] : []),
     UIColumn(() => {
       const data = read()
@@ -153,7 +154,7 @@ export function protocolScreen(
         { sourceName: "protocol-question-source", editName: "protocol-answer" },
       )) : [caption("Открытых вопросов нет.")]
     }).style({ gap: 10 }),
-  ], back).onOpen(() => {
+  ], back, { fullWidth: true }).onOpen(() => {
     if (answer) void readHearingServer().then(connection => { analysisServer.value = connection })
     if (!recapFailed.value) void runRecap()
   })
