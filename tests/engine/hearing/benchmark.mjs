@@ -1,28 +1,36 @@
 import { appendFile, readFile } from "node:fs/promises"
 import { parseArgs } from "node:util"
 import { hearingInference } from "../../../engine/remote/meeting-server.mjs"
+import { acceptanceCases, longCases } from "./acceptance-cases.mjs"
 import { cases as examples } from "./cases.mjs"
+import { blindReviewCases, reviewCases } from "./review-cases.mjs"
+import { summaryCases } from "./summary-cases.mjs"
 
 const { values } = parseArgs({ options: {
   output: { type: "string" }, upstream: { type: "string", default: "http://127.0.0.1:18080" },
   cases: { type: "string" }, summaryAdapter: { type: "string" }, disagreementAdapter: { type: "string" },
-  task: { type: "string" }, reportOnly: { type: "boolean" },
+  suite: { type: "string", default: "primary" },
+  task: { type: "string" }, reportOnly: { type: "boolean" }, review: { type: "boolean" },
 } })
 if (!values.output) throw Error("Provide --output with a JSONL path")
-const cases = values.cases ? JSON.parse(await readFile(values.cases, "utf8")) : examples
+const suites = { primary: examples, review: reviewCases, blind: blindReviewCases, acceptance: acceptanceCases,
+  long: longCases, summary: summaryCases }
+if (!Object.hasOwn(suites, values.suite)) throw Error("Choose a suite: " + Object.keys(suites).join(", "))
+const cases = values.cases ? JSON.parse(await readFile(values.cases, "utf8")) : suites[values.suite]
 const tasks = values.task ? [values.task] : ["summary", "disagreements"]
 const adapterIds = {}
 if (values.summaryAdapter != null) adapterIds.summary = Number(values.summaryAdapter)
 if (values.disagreementAdapter != null) adapterIds.disagreements = Number(values.disagreementAdapter)
-const infer = hearingInference({ summaryUpstream: values.upstream, disagreementUpstream: values.upstream, adapterIds })
+const infer = hearingInference({ summaryUpstream: values.upstream, disagreementUpstream: values.upstream, adapterIds,
+  reviewDisagreements: values.review })
 const existing = await readFile(values.output, "utf8").catch(error => {
   if (error.code !== "ENOENT") throw error
   return ""
 })
 const rows = existing.trim().split("\n").filter(Boolean).map(line => JSON.parse(line))
 const finished = new Set(rows.map(row => `${row.id}/${row.task}`))
-for (const task of tasks) {
-  for (const entry of cases) {
+for (const entry of cases) {
+  for (const task of tasks) {
     if (values.reportOnly || finished.has(`${entry.id}/${task}`) || !Array.isArray(entry.expected[task])) continue
     const start = performance.now()
     let row
@@ -40,9 +48,11 @@ for (const task of tasks) {
 }
 
 const expected = new Map(cases.map(entry => [entry.id, entry.expected]))
+const forbidden = new Map(cases.map(entry => [entry.id, entry.forbidden ?? []]))
 for (const task of tasks) {
   const count = { cases: 0, expected: 0, correct: 0, items: 0, extra: 0, rejected: 0, failure: 0 }
   if (task === "disagreements") Object.assign(count, { controls: 0, flaggedControls: 0, evidenceMatches: 0 })
+  else if (task === "summary") count.flaggedClaims = 0
   for (const row of rows.filter(row => row.task === task)) {
     const gold = expected.get(row.id)?.[task]
     if (!gold) continue
@@ -53,6 +63,8 @@ for (const task of tasks) {
     if (row.error) count.failure++
     const used = new Set()
     if (task === "summary") {
+      count.flaggedClaims += row.items.filter(item => forbidden.get(row.id).some(rule =>
+        (!rule.kind || item.kind === rule.kind) && new RegExp(rule.pattern, "iu").test(item.text))).length
       for (const label of gold) {
         const index = row.items.findIndex(item => item.turnIds.includes(label.id) &&
           (!label.kind || label.kind === item.kind) && new RegExp(label.pattern, "iu").test(item.text))

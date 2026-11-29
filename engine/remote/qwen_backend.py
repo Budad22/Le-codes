@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 
 import torch
 from peft import PeftModel
-from transformers import AutoTokenizer
+from transformers import AutoModelForCausalLM, AutoTokenizer
 
 from qwen_model import load_qwen
 
@@ -20,21 +20,37 @@ def main():
     parser.add_argument("--adapter", type=Path, action="append", default=[])
     parser.add_argument("--port", type=int, default=8080)
     parser.add_argument("--host-embedding", action="store_true")
+    parser.add_argument("--device", choices=("cuda", "cpu"), default="cuda")
+    parser.add_argument("--max-tokens", type=int, default=1100)
     args = parser.parse_args()
-    if not torch.cuda.is_available():
+    if args.max_tokens < 1:
+        parser.error("--max-tokens must be positive")
+    if args.device == "cpu":
+        if args.host_embedding:
+            parser.error("--host-embedding requires CUDA")
+        torch.set_num_threads(2)
+        torch.set_num_interop_threads(1)
+    elif not torch.cuda.is_available():
         raise RuntimeError("CUDA required")
 
     tokenizer = AutoTokenizer.from_pretrained(args.base, local_files_only=True)
-    model = load_qwen(args.base, host_embedding=args.host_embedding)
+    if args.device == "cpu":
+        model = AutoModelForCausalLM.from_pretrained(args.base, local_files_only=True, dtype=torch.float32)
+        adapter_options = {"torch_device": "cpu"}
+    else:
+        model = load_qwen(args.base, host_embedding=args.host_embedding)
+        adapter_options = {}
     if args.adapter:
-        model = PeftModel.from_pretrained(model, args.adapter[0], adapter_name="0")
+        model = PeftModel.from_pretrained(model, args.adapter[0], adapter_name="0", **adapter_options)
         for i, adapter in enumerate(args.adapter[1:], 1):
-            model.load_adapter(adapter, adapter_name=str(i))
+            model.load_adapter(adapter, adapter_name=str(i), **adapter_options)
+    if args.device == "cpu" and any(parameter.device.type != "cpu" for parameter in model.parameters()):
+        raise RuntimeError("CPU inference requires all model parameters on the CPU")
     model.eval()
 
     def completion(payload):
         ids = tokenizer.apply_chat_template(payload["messages"], add_generation_prompt=True,
-                                             enable_thinking=False, return_dict=False, return_tensors="pt").to("cuda")
+                                             enable_thinking=False, return_dict=False, return_tensors="pt").to(args.device)
         selected = [entry["id"] for entry in payload.get("lora", []) if entry["scale"] == 1]
         if len(selected) > 1 or any(not isinstance(i, int) or not 0 <= i < len(args.adapter) for i in selected):
             raise ValueError("Invalid adapter")
@@ -51,7 +67,7 @@ def main():
                     raise RuntimeError("Expected single-token labels")
                 logits = model(input_ids=ids, use_cache=False, logits_to_keep=1).logits[0, -1]
                 return digits[int(logits[[option[0] for option in options]].argmax())], "stop"
-            maximum = min(1100, int(payload["max_tokens"]))
+            maximum = min(args.max_tokens, int(payload["max_tokens"]))
             tokens = model.generate(input_ids=ids, attention_mask=torch.ones_like(ids), do_sample=False,
                                     max_new_tokens=maximum, pad_token_id=tokenizer.eos_token_id)[0, ids.shape[1]:]
         text = tokenizer.decode(tokens, skip_special_tokens=True).strip()
@@ -99,7 +115,7 @@ def main():
                 return self.send(500, {"error": "Inference failed"})
 
     with HTTPServer(("127.0.0.1", args.port), Handler) as server:
-        print("Qwen CUDA backend ready", args.port, flush=True)
+        print(f"Qwen {args.device.upper()} backend ready", args.port, flush=True)
         server.serve_forever()
 
 
