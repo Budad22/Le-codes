@@ -11,7 +11,7 @@ import { openHearingServerSettings } from "./src/ui/analysis-settings"
 import { transcriptDraft } from "./src/ui/transcript-draft"
 import { confirmMessageDeletion, meetingTabs, messageSelection, openAnswer, smallButton, speakerName, timeline } from "./src/ui/dialogue"
 import { chooseFolders, folderLabels, historyWritable, journalSections, saveMeeting } from "./src/ui/journal"
-import { action, caption, demoRow, field, frame, heading, homeIntro, ink, landscapeKeyboard, page } from "./src/ui/notebook"
+import { action, caption, demoRow, field, frame, heading, homeIntro, ink, landscapeKeyboard, messageField, page } from "./src/ui/notebook"
 
 let sequence = 0
 
@@ -166,13 +166,12 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
   }, () => input.blur(), 13, removeMessages)
 
   function editMessage(message: Message) {
-    const edit = field("Реплика")
+    const edit = messageField(message.text)
     const manual = questions.value.find(question => !question.suggested
       && question.turnIds.length === 1 && question.turnIds[0] === message.id)
     const question = field("Вопрос", "Что уточнить?", true)
     const selected = signal(message.speaker)
     const error = signal("")
-    edit.input.value = message.text
     question.input.value = manual?.text ?? ""
     edit.input.named("edit-message-text")
     question.input.named("edit-message-question")

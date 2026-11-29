@@ -128,12 +128,23 @@ export function homeIntro() {
   ).style({ gap: 11, px: 19, py: 20, borderRadius: 13, bgColor: ink.lavender, border: "1px solid " + ink.border })
 }
 
-export function field(label: string, placeholder = "", short = false) {
+function textField(label: string, style: UIInputStyle) {
   const input = UITextArea().style({
-    minHeight: short ? 52 : 72, maxHeight: 160, p: 12, fontSize: 16,
+    p: 12, fontSize: 16,
     bgColor: ink.surface, border: "1px solid " + ink.fieldBorder, borderRadius: 12,
-    placeholder, placeholderColor: ink.textMuted, maxLength: 1200,
+    placeholderColor: ink.textMuted,
     $focused: { borderColor: ink.accent },
+    ...style,
   })
   return { input, node: UIColumn(sectionTitle(label), input).style({ gap: 6 }) }
+}
+
+export function field(label: string, placeholder = "", short = false) {
+  return textField(label, { minHeight: short ? 52 : 72, maxHeight: 160, maxLength: 1200, placeholder })
+}
+
+export function messageField(text: string) {
+  const edit = textField("Реплика", { height: "clamp(144px, 32vh, 264px)", lineHeight: "1.45em" })
+  edit.input.value = text
+  return edit
 }

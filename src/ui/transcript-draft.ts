@@ -1,6 +1,6 @@
 import type { Message } from "../meeting/dialogue"
 import { confirmMessageDeletion, smallButton, speakerName, timeline } from "./dialogue"
-import { action, caption, field, frame, heading, ink, page } from "./notebook"
+import { action, caption, frame, heading, ink, messageField, page } from "./notebook"
 
 export function transcriptDraft(
   read: () => Message[],
@@ -12,12 +12,10 @@ export function transcriptDraft(
   const error = signal("")
 
   function edit(message: Message) {
-    const editField = field("Реплика")
+    const editField = messageField(message.text)
     const text = editField.input.named("draft-message-text")
     const speaker = signal(message.speaker)
     const editError = signal("")
-    text.style({ minHeight: 105, maxHeight: 260, maxLength: Math.max(4000, message.text.length) })
-    text.value = message.text
     Router.push(page([
       heading("Правка реплики", 30),
       UIRow(...([0, 1, null] as const).map(slot => smallButton(
