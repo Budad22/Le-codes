@@ -2,6 +2,7 @@
   "name": "Open the saved protocol, connect a hearing server and link its findings",
   "width": 320,
   "fixtures": {
+    "recap.server.ts#queueRecap": { "status": 503, "json": { "ok": false, "status": 503 } },
     "https://100.91.51.27:8444/v1/hearing/analysis": {
       "status": 200,
       "json": {

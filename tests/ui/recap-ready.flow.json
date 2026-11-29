@@ -11,6 +11,12 @@
     { "tap": "new-meeting" },
     { "type": "chat-input", "text": "Да, документы передадим в пятницу." },
     { "tap": "send-message" },
-    { "tap": "open-review", "expect": { "text": "Передачу документов назначили на пятницу.", "notText": "Готовим пересказ" } }
+    { "offline": true },
+    { "tap": "open-review", "expect": { "node": "retry-hearing-recap" } },
+    { "offline": false },
+    { "tap": "retry-hearing-recap", "expect": { "text": "Передачу документов назначили на пятницу.", "node": "find-hearing-disagreements", "notText": "Готовим пересказ" } },
+    { "tap": "screen-back" },
+    { "offline": true },
+    { "tap": "open-review", "expect": { "text": "Передачу документов назначили на пятницу.", "node": "find-hearing-disagreements", "notNode": "retry-hearing-recap" } }
   ]
 }

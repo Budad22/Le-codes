@@ -65,6 +65,17 @@ export function protocolScreen(
   const exampleRecap = computed(() => analyzeExample(dialogueForReview(read().messages), 1))
   const localRecap = computed(() => analyzeHearingLocally(dialogueForReview(read().messages), 1))
   const linkedQuestions = computed(() => linkedHearingQuestions(dialogueForReview(read().messages)))
+  const displayedRecap = computed(() => {
+    const data = read()
+    if (!data.messages.length) return
+    const cached = generated.value
+    const ready = exampleRecap.value ?? (cached?.messages === data.messages ? cached.review : undefined)
+    if (ready) return ready
+    if (data.summaryVersion === modelRecapVersion && data.summary) return data
+    if (!recapFailed.value) return
+    if (data.summaryVersion === hearingSummaryVersion && data.summary && data.summaryPoints?.length) return data
+    return localRecap.value
+  })
 
   async function runRecap() {
     const data = read()
@@ -96,7 +107,7 @@ export function protocolScreen(
   }
 
   async function runAnalysis() {
-    if (closed || checking.value) return
+    if (closed || checking.value || !displayedRecap.value) return
     const snapshot = read().messages
     if (snapshot.filter(message => message.text.trim()).length < 2) {
       analysisStatus.value = "Добавьте хотя бы две реплики."
@@ -147,25 +158,19 @@ export function protocolScreen(
         fontSize: "clamp(22px, 9.5vw, 33px)", textWrap: "nowrap",
         $landscape: { fontSize: 28, flexGrow: 1 },
       }).named("protocol-title"),
-      answer || openNextAudio ? UIRow(
+      answer || openNextAudio ? UIRow(() => [
         openNextAudio ? smallButton("Расшифровать ещё", () => {
           closed = true
           openNextAudio()
         }).named("transcribe-next-audio") : null,
-        answer ? smallButton(() => checking.value ? "Ищем несовпадения…" : "Найти несовпадения",
+        answer && displayedRecap.value ? smallButton(() => checking.value ? "Ищем несовпадения…" : "Найти несовпадения",
           () => { void runAnalysis() }).named("find-hearing-disagreements") : null,
-      ).style({ gap: 6, flexWrap: "wrap" }) : null,
+      ]).style({ gap: 6, flexWrap: "wrap", display: () => openNextAudio || displayedRecap.value ? "flex" : "none" }) : null,
     ).style({ gap: 10, $landscape: { flexDirection: "row", flexWrap: "wrap", alignItems: "center" } }),
     UIColumn(() => analysisStatus.value ? [caption(analysisStatus.value)] : []),
     UIColumn(() => {
-      const data = read()
-      const cached = generated.value
-      if (!data.messages.length) return [caption("Сначала добавьте реплики.")]
-      const ready = exampleRecap.value ?? (cached?.messages === data.messages ? cached.review : undefined) ??
-        (data.summaryVersion === modelRecapVersion && data.summary ? data : undefined)
-      if (!ready && !recapFailed.value) return [caption("Готовим пересказ всего диалога…")]
-      const savedLocal = data.summary && data.summaryVersion === hearingSummaryVersion && data.summaryPoints?.length
-      const review = ready ?? (savedLocal ? data : localRecap.value)
+      const review = displayedRecap.value
+      if (!review) return [caption(read().messages.length ? "Готовим пересказ всего диалога…" : "Сначала добавьте реплики.")]
       const points = review.summaryPoints
       if (!points?.length) return review.summary.split(/\n+/u).filter(Boolean).map(line => readingText(line))
       return points.map((point, index) => UIColumn(
@@ -180,7 +185,7 @@ export function protocolScreen(
       $landscape: { py: 8, gap: 6 },
     }).named("hearing-summary"),
     UIColumn(() => recapFailed.value ? [
-      caption("Пересказ пока недоступен."),
+      caption("Пересказ составлен на устройстве."),
       smallButton("Повторить пересказ", () => { void runRecap() })
         .style({ alignSelf: "flex-start" }).named("retry-hearing-recap"),
     ] : []).style({ gap: 5 }),

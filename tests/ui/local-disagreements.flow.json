@@ -1,5 +1,6 @@
 {
   "name": "Offer local disagreement checking without a server",
+  "fixtures": { "recap.server.ts#queueRecap": { "status": 503, "json": { "ok": false, "status": 503 } } },
   "steps": [
     { "tap": "new-meeting" },
     { "type": "chat-input", "text": "Передача документа представителю состоялась в 18:40." },

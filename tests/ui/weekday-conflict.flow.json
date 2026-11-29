@@ -1,5 +1,6 @@
 {
   "name": "Link the same witness's conflicting weekdays to both source replies",
+  "fixtures": { "recap.server.ts#queueRecap": { "status": 503, "json": { "ok": false, "status": 503 } } },
   "steps": [
     { "tap": "new-meeting" },
     { "type": "chat-input", "text": "Я получил документы в понедельник." },
