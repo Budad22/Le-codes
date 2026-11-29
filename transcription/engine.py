@@ -43,6 +43,7 @@ class Voice:
 AlignedWord = tuple[Word, int | None, list[Voice]]
 SENTENCE_END = (".", "!", "?", "…")
 UNFINISHED_CONNECTOR = re.compile(r"\b(?:а|в|во|до|за|и|из|к|на|не|о|об|от|по|под|при|с|со|у|что)$", re.I)
+BACKCHANNELS = {"ага", "да", "нет", "угу", "эм"}
 
 
 @dataclass(frozen=True)
@@ -201,11 +202,15 @@ def fill_short_speaker_gaps(aligned: list[AlignedWord]) -> None:
         if not both_sides and not (left is not None and connector) and duration > 0.7:
             continue
 
+        # A single word between matching voices can complete an unfinished grammatical link.
+        bridge_word = first.text.strip().casefold()
+        linked_word = (both_sides and connector and stop - start == 1 and duration <= 0.45
+                       and len(bridge_word) >= 3 and bridge_word.isalpha() and bridge_word not in BACKCHANNELS)
         # A sustained competing voice can be a real interruption, even between matching neighbours.
         min_overlap = min(0.12, max(0.03, duration * 0.5)) if both_sides else 0.035
-        if any(voice.speaker != speaker and (not both_sides or voice.end - voice.start >= 0.4)
-               and min(last.end, voice.end) - max(first.start, voice.start) >= min_overlap
-               for index in range(start, stop) for voice in aligned[index][2]):
+        if not linked_word and any(voice.speaker != speaker and (not both_sides or voice.end - voice.start >= 0.4)
+                                   and min(last.end, voice.end) - max(first.start, voice.start) >= min_overlap
+                                   for index in range(start, stop) for voice in aligned[index][2]):
             continue
         for index in range(start, stop):
             word, _, active = aligned[index]
@@ -478,7 +483,8 @@ def review_spoken_fragments(turns: list[dict], profile) -> list[dict]:
         duration = current["endMs"] - current["startMs"]
         if current.get("speakerId") is not None or not 300 <= duration <= 1200:
             continue
-        if not 1 <= len(re.findall(r"\w+", current["text"])) <= 3:
+        word_count = len(re.findall(r"\w+", current["text"]))
+        if not 1 <= word_count <= 3:
             continue
         references = []
         if index:
@@ -501,14 +507,22 @@ def review_spoken_fragments(turns: list[dict], profile) -> list[dict]:
         neighbours = [profile(ref, "end" if ref < index else "start") for ref in references]
         if not all(voice is not None and compatible_pitch(sample, voice) for voice in neighbours):
             continue
+        # A lone connector and its very next word give a stronger cue than timing alone.
+        completes_connector = (word_count == 1 and references == [index - 1] and not current["text"].endswith("?")
+                               and current["startMs"] - turns[index - 1]["endMs"] <= 80
+                               and UNFINISHED_CONNECTOR.fullmatch(turns[index - 1]["text"].strip()))
+        min_similarity = 0.30 if duration < 650 else 0.39
+        min_margin = 0.075
+        if completes_connector:
+            min_similarity, min_margin = 0.29, 0.05
         match = min(sample.embedding @ voice.embedding for voice in neighbours)
-        if match < (0.30 if duration < 650 else 0.39):
+        if match < min_similarity:
             continue
         rivals = [profile(ref, "end" if ref < index else "start")
                   for ref in range(max(0, index - 8), min(len(turns), index + 9))
                   if turns[ref].get("speakerId") not in (None, speaker)]
         alternatives = [sample.embedding @ voice.embedding for voice in rivals if voice is not None]
-        if not alternatives or match - max(alternatives) < 0.075:
+        if not alternatives or match - max(alternatives) < min_margin:
             continue
         reviewed[index] = {**current, "speakerId": speaker}
         join_previous.update(max(index, ref) for ref in references)

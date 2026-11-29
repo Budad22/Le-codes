@@ -102,6 +102,28 @@ class SpeakerBoundaryTests(unittest.TestCase):
         turns = dialogue(words, voices)
         self.assertEqual([turn.get("speakerId") for turn in turns], ["0", None, "0"])
 
+    def test_short_word_between_matching_voices_completes_the_prepositional_phrase(self):
+        words = [Word(0.5, 0.90, " Заходили в"), Word(1.08, 1.36, " квартиру"),
+                 Word(1.44, 1.90, " сегодня?")]
+        voices = [Voice(0.3, 2.1, 0), Voice(0.96, 1.37, 1)]
+        turns = dialogue(words, voices)
+        self.assertEqual([(turn["speakerId"], turn["text"]) for turn in turns],
+                         [("0", "Заходили в квартиру сегодня?")])
+
+    def test_short_negation_uses_voice_evidence_to_complete_its_phrase(self):
+        turns = [
+            {"text": "Секунду.", "speakerId": "0", "startMs": 0, "endMs": 900},
+            {"text": "Не", "speakerId": "1", "startMs": 1200, "endMs": 1700},
+            {"text": "возражаю.", "startMs": 1700, "endMs": 2150},
+        ]
+        profiles = [
+            VoiceProfile(np.array([0.0, 1.0, 0.0]), (180, 220)),
+            VoiceProfile(np.array([1.0, 0.0, 0.0]), (180, 220)),
+            VoiceProfile(np.array([0.31, 0.24, 0.92]), (180, 220)),
+        ]
+        self.assertEqual(review_spoken_fragments(turns, lambda index, edge: profiles[index]),
+                         [turns[0], {**turns[1], "text": "Не возражаю.", "endMs": 2150}])
+
     def test_unassigned_short_prefix_does_not_inherit_an_unrelated_sentence(self):
         words = [Word(0.5, 0.90, " Я не"), Word(1.03, 1.30, " возражаю."),
                  Word(1.65, 2.45, " Давайте по очереди."),
