@@ -1,5 +1,5 @@
 import { analyzeExample, exampleRecording, examples } from "./src/meeting/examples"
-import { analyzeHearingLocally, hearingSummaryVersion, reconcileReviewQuestions } from "./src/meeting/hearing-review"
+import { analyzeHearingLocally, hearingSummaryVersion, reconcileReviewQuestions, refreshChatQuestions } from "./src/meeting/hearing-review"
 import { protocolScreen } from "./src/ui/protocol"
 import { modelRecapVersion } from "./src/meeting/recap"
 import type { ModelReview } from "./src/meeting/recap"
@@ -66,14 +66,7 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
   }
 
   function append(items: Omit<Message, "id">[]) {
-    if (!items.length) return
-    messages.value = [...messages.value, ...items.map(item => ({ ...item, id: nextId() }))]
-    revision++
-    summary = ""
-    summaryPoints = undefined
-    summaryVersion = undefined
-    feedback.value = ""
-    persist()
+    return items.length > 0 && saveTranscript([...messages.value, ...items.map(item => ({ ...item, id: nextId() }))])
   }
 
   const readProtocol = () => ({ messages: messages.value, questions: questions.value, speakers: names.value,
@@ -132,6 +125,7 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
   }
 
   function saveTranscript(next: Message[], nextQuestions = questions.value) {
+    nextQuestions = refreshChatQuestions(next, nextQuestions)
     try { store({ messages: next, questions: nextQuestions, summary: "", revision: revision + 1 }) }
     catch { saveFailed.value = true; return false }
     messages.value = next
@@ -164,7 +158,7 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
   function send(value = input.value) {
     const text = value.trim()
     if (!text) return
-    append([{ speaker: speaker.value, text }])
+    if (!append([{ speaker: speaker.value, text }])) return
     input.value = ""
     setTimeout(chat.scrollToEnd, 0)
   }

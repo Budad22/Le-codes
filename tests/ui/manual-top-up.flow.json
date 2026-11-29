@@ -1,0 +1,20 @@
+{
+  "name": "Keep an imprecise daily top-up linked to its question after model completion",
+  "fixtures": {"recap.server.ts#queueRecap":{"json":{"ok":true,"result":1}},"recap.server.ts#recapResult":{"json":{"ok":true,"result":{"state":"done","result":"{\"summary\":\"Пересказ готов.\",\"questions\":[]}"}}}},
+  "steps": [
+    {"tap":"new-meeting"},
+    {"type":"chat-input","text":"Насколько эта цифра пополнялась каждый день?"},
+    {"tap":"send-message"},
+    {"tap":"speaker-1"},
+    {"type":"chat-input","text":"Всегда по-разному"},
+    {"tap":"send-message"},
+    {"tap":"questions-tab","expect":{"text":"Как менялась сумма ежедневных пополнений?"}},
+    {"tap":"dialogue-tab"},
+    {"tap":"open-review","expect":{"text":"Пересказ готов."}},
+    {"tap":"find-hearing-disagreements","expect":{"text":"Найденные вопросы уже в протоколе."}},
+    {"expect":{"text":"Как менялась сумма ежедневных пополнений?"}},
+    {"tap":"protocol-question-source"},
+    {"tap":"source-turn-1","expect":{"text":"Насколько эта цифра пополнялась каждый день?"}},
+    {"tap":"source-turn-2","expect":{"text":"Всегда по-разному"}}
+  ]
+}

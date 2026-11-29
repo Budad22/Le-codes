@@ -2,7 +2,7 @@ import type { Message } from "./dialogue"
 import type { Analysis, SummaryPoint } from "../contracts/meeting-engine"
 import { queueRecap, recapResult, releaseRecap } from "./recap.server"
 
-export const modelRecapVersion = 104
+export const modelRecapVersion = 105
 export type ModelReview = Pick<Analysis, "summary" | "summaryPoints" | "questions">
 let previousReview = Promise.resolve()
 

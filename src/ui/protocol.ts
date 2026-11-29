@@ -2,7 +2,7 @@ import { dialogueForReview, isOpenQuestion } from "../meeting/dialogue"
 import type { Message, Question } from "../meeting/dialogue"
 import type { SummaryPoint } from "../contracts/meeting-engine"
 import { analyzeExample } from "../meeting/examples"
-import { analyzeHearingLocally, findLocalHearingDisagreements, hearingSummaryVersion } from "../meeting/hearing-review"
+import { analyzeHearingLocally, linkedHearingQuestions, hearingSummaryVersion } from "../meeting/hearing-review"
 import { findHearingDisagreements, mergeHearingFindings, readHearingServer } from "../meeting/hearing-analysis"
 import { modelRecapVersion, reviewWithModel } from "../meeting/recap"
 import type { ModelReview } from "../meeting/recap"
@@ -16,6 +16,10 @@ type ProtocolData = {
   messages: Message[]
   questions: Question[]
   speakers?: [string, string]
+}
+
+function sameSources(left: readonly string[], right: readonly string[]) {
+  return left.length === right.length && left.every(id => right.includes(id))
 }
 
 function openSources(read: () => ProtocolData, source: Question | SummaryPoint) {
@@ -59,6 +63,7 @@ export function protocolScreen(
   const analysisStatus = signal("")
   const exampleRecap = computed(() => analyzeExample(dialogueForReview(read().messages), 1))
   const localRecap = computed(() => analyzeHearingLocally(dialogueForReview(read().messages), 1))
+  const linkedQuestions = computed(() => linkedHearingQuestions(dialogueForReview(read().messages)))
 
   async function runRecap() {
     const data = read()
@@ -71,8 +76,17 @@ export function protocolScreen(
       const result = await reviewWithModel(data.messages, active)
       if (!active()) return
       if (result) {
-        generated.value = { messages: data.messages, review: result }
-        saveRecap(result)
+        const local = linkedQuestions.value
+        const modelQuestions = result.questions.filter(model => !local.some(question =>
+          model.turnIds.every(id => question.turnIds.some(source => source === id)) && (
+            question.question === model.question ||
+            (question.topic === "Сумма" && /сумм|сколько|пополн|цифр/iu.test(model.question)) ||
+            (question.topic === "Выбор" && /зака[жз]|поес|выб[еоир]|вариант|предпоч/iu.test(model.question)) ||
+            (question.topic === "День" && /день|когда|дат[ауые]|недел/iu.test(model.question))
+          )))
+        const review = { ...result, questions: [...local, ...modelQuestions] }
+        generated.value = { messages: data.messages, review }
+        saveRecap(review)
       } else recapFailed.value = true
     } finally {
       pending.value = false
@@ -91,8 +105,7 @@ export function protocolScreen(
     try {
       const connection = await readHearingServer()
       if (closed) return
-      const findings = connection ? await findHearingDisagreements(connection, snapshot)
-        : findLocalHearingDisagreements(dialogueForReview(snapshot))
+      const remote = connection ? await findHearingDisagreements(connection, snapshot) : []
       if (closed) return
       const current = read()
       if (current.messages !== snapshot) {
@@ -100,6 +113,10 @@ export function protocolScreen(
         return
       }
       let sequence = current.questions.length
+      const local = linkedQuestions.value
+      const known = [...remote, ...current.questions.filter(question => question.suggested)]
+      const findings = [...remote, ...local.flatMap(({ question, turnIds }) =>
+        known.some(item => sameSources(item.turnIds, turnIds)) ? [] : [{ text: question, turnIds: [...turnIds] }])]
       const registered = new Set(current.questions.map(question => question.id))
       const questions = mergeHearingFindings(current.questions, findings, () => {
         let id = "analysis-" + (++sequence)
@@ -112,7 +129,8 @@ export function protocolScreen(
         analysisStatus.value = "Не удалось сохранить результаты разбора."
         return
       }
-      analysisStatus.value = added ? "Добавлено вопросов: " + added : "Новых несовпадений нет."
+      analysisStatus.value = added ? "Добавлено вопросов: " + added
+        : local.length || remote.length ? "Найденные вопросы уже в протоколе." : "Новых несовпадений нет."
     } catch (cause) {
       analysisStatus.value = cause instanceof Error ? cause.message : "Не удалось выполнить разбор."
     } finally {

@@ -6,6 +6,19 @@ function output(text, turnIds, questions = []) {
   return JSON.stringify({ points: [{ text, turnIds }], questions })
 }
 
+test("the same witness naming different weekdays leaves the date open", async () => {
+  const turns = [
+    { id: 1, speakerId: "А", text: "Я получил документы в понедельник." },
+    { id: 2, speakerId: "А", text: "Документы я получил в среду." },
+  ]
+  const review = await reviewDialogue(turns, async () => assert.fail("The cited statements fully determine the discrepancy"))
+  assert.match(review.summary, /в понедельник.*в среду/u)
+  assert.deepEqual(review.questions, [{ text: "В какой день были получены документы?", turnIds: [1, 2] }])
+  const correction = await reviewDialogue([turns[0], { ...turns[1], text: "Поправлюсь, документы я получил в среду." }],
+    async () => output("Документы получены в среду.", [2]))
+  assert.deepEqual(correction.questions, [])
+})
+
 test("the model protocol retries unsupported facts and keeps only linked clarification questions", async () => {
   const turns = [
     { id: 1, speakerId: "А", text: "Хоч упиццы" },

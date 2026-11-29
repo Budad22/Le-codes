@@ -46,7 +46,8 @@ const sharedAction = /^(?:встретиться|созвониться|пере
 const settled = /^(?:мы\s+)?(?:решили|договорились|согласовали|тогда (?:бер[её]м|закажем)|каждому сво[её]|каждый сам)(?=[,.:!\s]|$)/iu
 
 function readPreference(text: string) {
-  return preference.exec(text.trim().replace(/^(?:ну[,]?\s+)?хоч\s+у\s*/iu, "хочу "))?.[1]
+  const phrase = text.trim().replace(/^а\s+я\s+/iu, "я ").replace(/^(я\s+)?(?:ну[,]?\s+)?хоч\s+у\s*/iu, "$1хочу ")
+  return preference.exec(phrase)?.[1]
 }
 
 export function findOpenChoices(turns: readonly Turn[]) {
@@ -54,7 +55,9 @@ export function findOpenChoices(turns: readonly Turn[]) {
   for (let index = 1; index < turns.length; index++) {
     const left = turns[index - 1], right = turns[index]
     if (!left.speakerId || !right.speakerId || left.speakerId === right.speakerId) continue
-    const first = readPreference(left.text), second = readPreference(right.text)
+    const first = readPreference(left.text)
+    const second = readPreference(right.text) ?? (first && food.test(first)
+      ? /^а я\s+[-—–]?\s*([\p{L}-]+)[.!…]*$/iu.exec(right.text.trim())?.[1] : undefined)
     if (!first || !second || first.toLowerCase() === second.toLowerCase()) continue
     const meal = food.test(first) && food.test(second)
     const action = sharedAction.exec(first)?.[0].toLowerCase()

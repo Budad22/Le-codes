@@ -8,7 +8,7 @@ import { exampleRecording } from "../meeting/examples"
 import { loadHistory, persistHistory } from "../meeting/history"
 import type { Entry, Journal } from "../meeting/history"
 import { dialogueForReview, isOpenQuestion, nextOpenQuestion, removeDialogueMessages, updateDialogueMessage } from "../meeting/dialogue"
-import { analyzeHearingLocally, hearingSummaryVersion, reconcileReviewQuestions } from "../meeting/hearing-review"
+import { analyzeHearingLocally, hearingSummaryVersion, reconcileReviewQuestions, refreshChatQuestions } from "../meeting/hearing-review"
 import type { Message, Question } from "../meeting/dialogue"
 import { meetingTabs, messageSelection, openAnswer, openMessageEditor, questionCard, questionFilter, smallButton, timeline } from "./dialogue"
 import { action, caption, demoRow, frame, heading, ink, page, sectionTitle } from "./notebook"
@@ -209,7 +209,8 @@ function showEntry(entry: Entry, edit: EditMeeting, startAt?: Question) {
   const more = signal(false)
   function saveDialogue(next: Pick<Entry, "messages" | "questions">) {
     const item = current.value
-    try { saveMeeting({ ...item, ...next, summary: "", summaryPoints: undefined, summaryVersion: undefined, revision: (item.revision ?? 1) + 1 }) }
+    const questions = refreshChatQuestions(next.messages, next.questions)
+    try { saveMeeting({ ...item, ...next, questions, summary: "", summaryPoints: undefined, summaryVersion: undefined, revision: (item.revision ?? 1) + 1 }) }
     catch { return false }
     return true
   }

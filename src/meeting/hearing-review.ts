@@ -1,9 +1,10 @@
 import type { Analysis, Turn } from "../contracts/meeting-engine"
 import type { Message, Question } from "./dialogue"
+import { dialogueForReview } from "./dialogue"
 
 import { findOpenChoices, summarizeHearing } from "./hearing-summary"
 
-export const hearingSummaryVersion = 5
+export const hearingSummaryVersion = 6
 const uncertain = /(?:не помню|не уверен|не могу (?:сказать|вспомнить|подтвердить)|не удалось (?:установить|подтвердить)|(?:нужно|надо|предстоит) (?:проверить|уточнить|сверить)|возможно|показалось|оспарива|возража|противореч|не соглас)/iu
 const ignored = new Set(["сегодня", "заседание", "утверждает", "сказал", "сообщил", "однако", "проверя", "просматрива", "который"])
 
@@ -20,8 +21,8 @@ const facts = [
 
 const tentativeDay = /(?:не помню|не уверен|возможно|могу|смож[еу]|(?:день|дат[ау]) (?:подойд[её]т|удоб)|свобод[её]н|предлагаю|либо|или|если|оговорил|поправл)/iu
 
-function comparableDay(first: Turn, second: Turn) {
-  return ![first, second].some(turn => tentativeDay.test(turn.text) || turn.text.trimEnd().endsWith("?"))
+function assertsDay(turn: Turn) {
+  return !tentativeDay.test(turn.text) && !turn.text.trimEnd().endsWith("?")
 }
 
 function excerpt(text: string, limit = 210) {
@@ -79,16 +80,28 @@ function findConflicts(rows: ReturnType<typeof reviewRows>) {
   const conflicts: { text: string; ids: readonly string[] }[] = []
   const questions: Analysis["questions"][number][] = []
   const covered = new Set<string>()
+  const earlierDays = new Map<string, (typeof rows)[number]>()
+  const weekday = facts.find(fact => fact.type === "День")!
 
   for (const [index, row] of rows.entries()) {
     if (questions.length === 6) break
-    const neighbor = rows.slice(Math.max(0, index - 8), index).reverse().find(other =>
+    const nearby = rows.slice(Math.max(0, index - 8), index).reverse()
+    if (row.turn.speakerId && assertsDay(row.turn) && matchValues(row.turn.text, weekday).length === 1) {
+      const event = [...terms(row.turn.text.replace(weekday.pattern, ""))].sort()
+      if (event.length >= 2) {
+        const key = JSON.stringify([row.turn.speakerId, event])
+        const earlier = earlierDays.get(key)
+        if (earlier && !nearby.includes(earlier)) nearby.push(earlier)
+        earlierDays.set(key, row)
+      }
+    }
+    const neighbor = nearby.find(other =>
       !covered.has(other.turn.id) && [...row.terms].filter(term => other.terms.has(term)).length >= 2
       && row.values.some((values, type) => values.length === 1 && other.values[type].length === 1
-        && values[0] !== other.values[type][0] && (facts[type].type !== "День" || comparableDay(other.turn, row.turn))))
+        && values[0] !== other.values[type][0] && (facts[type].type !== "День" || (assertsDay(other.turn) && assertsDay(row.turn)))))
     if (!neighbor || covered.has(row.turn.id)) continue
     const type = row.values.findIndex((values, i) => values.length === 1 && neighbor.values[i].length === 1
-      && values[0] !== neighbor.values[i][0] && (facts[i].type !== "День" || comparableDay(neighbor.turn, row.turn)))
+      && values[0] !== neighbor.values[i][0] && (facts[i].type !== "День" || (assertsDay(neighbor.turn) && assertsDay(row.turn))))
     const turnIds = [neighbor.turn.id, row.turn.id] as const
     const fact = facts[type]
     const values = [neighbor.turn, row.turn].map(turn => Array.from(turn.text.matchAll(fact.pattern))[0][0])
@@ -111,9 +124,17 @@ function findConflicts(rows: ReturnType<typeof reviewRows>) {
     const group = /(?:с|у)\s+(?:вас|нас|них)\s+(?:двоих|троих|четверых|всех)/iu.test(previous.turn.text)
     const single = /(?:с|у)\s+(?:него|неё|одного|одной)(?=[\s,.!?]|$)/iu.test(row.turn.text)
       && /только/iu.test(row.turn.text)
-    if (!group || !single || !/аккаунт/iu.test(previous.turn.text + " " + row.turn.text)) continue
+    const amountAsked = /^(?:(?:а|и|ну|примерно)\s+)*(?:на\s*сколько|сколько|(?:какая|какую) сумм)/iu.test(previous.turn.text.trim())
+    const topUp = /пополн/iu.test(previous.turn.text)
+    const variable = /^(?:(?:ну|да|всегда|каждый день|каждый раз)[,\s]+)*(?:по[-\s]разному|разные суммы|сумм[аы] (?:разн\p{L}*|менял\p{L}*))[.!…\s]*$/iu.test(row.turn.text.trim())
     const turnIds = [previous.turn.id, row.turn.id] as const
-    questions.push({ turnIds, topic: "Аккаунты", question: "Чьи аккаунты учитывались в пополнениях?" })
+    if (amountAsked && topUp && variable) {
+      const daily = /каждый день|ежедневн|в день/iu.test(previous.turn.text)
+      questions.push({ turnIds, topic: "Сумма", question: daily
+        ? "Как менялась сумма ежедневных пополнений?" : "Какими были суммы пополнений?" })
+    } else if (group && single && /аккаунт/iu.test(previous.turn.text + " " + row.turn.text)) {
+      questions.push({ turnIds, topic: "Аккаунты", question: "Чьи аккаунты учитывались в пополнениях?" })
+    } else continue
     covered.add(previous.turn.id)
     covered.add(row.turn.id)
   }
@@ -121,14 +142,7 @@ function findConflicts(rows: ReturnType<typeof reviewRows>) {
   return { conflicts, questions, covered }
 }
 
-export function findLocalHearingDisagreements(turns: readonly Turn[]) {
-  return findConflicts(reviewRows(turns)).questions.map(({ question, turnIds }) => ({
-    text: question, turnIds: [...turnIds],
-  }))
-}
-
-export function analyzeHearingLocally(turns: readonly Turn[], revision: number): Analysis {
-  const rows = reviewRows(turns)
+function linkedEvidence(rows: ReturnType<typeof reviewRows>) {
   const { conflicts, questions, covered } = findConflicts(rows)
   const choices = findOpenChoices(rows.map(row => row.turn))
   for (const { turnIds, question } of choices) {
@@ -137,6 +151,28 @@ export function analyzeHearingLocally(turns: readonly Turn[], revision: number):
     questions.push({ turnIds, topic: "Выбор", question })
     turnIds.forEach(id => covered.add(id))
   }
+  return { conflicts, questions, covered, choices }
+}
+
+export function linkedHearingQuestions(turns: readonly Turn[]) {
+  return linkedEvidence(reviewRows(turns)).questions
+}
+
+export function refreshChatQuestions(messages: Message[], previous: Question[]) {
+  const evidence = linkedHearingQuestions(dialogueForReview(messages))
+  const used = new Set(previous.map(question => question.id))
+  let sequence = 0
+  const questions = reconcileReviewQuestions({ questions: evidence }, messages, previous, () => {
+    let id
+    do { id = "linked-" + (++sequence) } while (used.has(id))
+    return id
+  })
+  return [...questions, ...previous.filter(item => item.suggested && !item.id.startsWith("linked-") && !questions.includes(item))]
+}
+
+export function analyzeHearingLocally(turns: readonly Turn[], revision: number): Analysis {
+  const rows = reviewRows(turns)
+  const { conflicts, questions, covered, choices } = linkedEvidence(rows)
   for (const [index, row] of rows.entries()) {
     if (questions.length === 6) break
     if (covered.has(row.turn.id)) continue

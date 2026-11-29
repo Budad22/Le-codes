@@ -1,6 +1,8 @@
 {
   "name": "Review and apply two audio files in the same hearing",
   "fixtures": {
+    "recap.server.ts#queueRecap": { "status": 503, "json": { "ok": false, "status": 503 } },
+    "contest-asr.server.ts#queueRecognition": { "status": 503, "json": { "ok": false, "status": 503 } },
     "https://asr.example.test/v1/transcriptions/cccccccccccccccccccccccccccccccc": {
       "status": 200,
       "json": {
