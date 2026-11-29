@@ -2,16 +2,16 @@ import { analyzeExample, exampleRecording, examples } from "./src/meeting/exampl
 import { analyzeHearingLocally, hearingSummaryVersion, reconcileReviewQuestions } from "./src/meeting/hearing-review"
 import { protocolScreen } from "./src/ui/protocol"
 import { modelRecapVersion } from "./src/meeting/recap"
-import { dialogueForReview, dialogueFromAudio, removeDialogueMessages } from "./src/meeting/dialogue"
+import { dialogueForReview, dialogueFromAudio, removeDialogueMessages, updateDialogueMessage } from "./src/meeting/dialogue"
 import type { Message, Question, Speaker } from "./src/meeting/dialogue"
 import type { Analysis, MeetingProcessing } from "./src/contracts/meeting-engine"
 import type { Entry } from "./src/meeting/history"
 import { audioInput } from "./src/ui/audio-input"
 import { openHearingServerSettings } from "./src/ui/analysis-settings"
 import { transcriptDraft } from "./src/ui/transcript-draft"
-import { confirmMessageDeletion, meetingTabs, messageSelection, openAnswer, smallButton, speakerName, timeline } from "./src/ui/dialogue"
+import { meetingTabs, messageSelection, openAnswer, openMessageEditor, smallButton, speakerName, timeline } from "./src/ui/dialogue"
 import { chooseFolders, folderLabels, historyWritable, journalSections, saveMeeting } from "./src/ui/journal"
-import { action, caption, demoRow, field, frame, heading, homeIntro, ink, landscapeKeyboard, messageField, page } from "./src/ui/notebook"
+import { action, caption, demoRow, field, frame, heading, homeIntro, ink, landscapeKeyboard, page } from "./src/ui/notebook"
 
 let sequence = 0
 
@@ -163,64 +163,14 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
   const selection = messageSelection(() => messages.value, (text, turnIds) => {
     if (!saveQuestions([...questions.value, { id: nextId(), text, turnIds }])) throw new Error("save_failed")
     feedback.value = ""
-  }, () => input.blur(), 13, removeMessages)
+  }, () => input.blur(), removeMessages)
 
   function editMessage(message: Message) {
-    const edit = messageField(message.text)
-    const manual = questions.value.find(question => !question.suggested
-      && question.turnIds.length === 1 && question.turnIds[0] === message.id)
-    const question = field("Вопрос", "Что уточнить?", true)
-    const selected = signal(message.speaker)
-    const error = signal("")
-    question.input.value = manual?.text ?? ""
-    edit.input.named("edit-message-text")
-    question.input.named("edit-message-question")
-    Router.push(page([
-      heading("Реплика"),
-      UIRow(...([0, 1, null] as const).map(index => smallButton(
-        speakerName(index, names.value), () => { selected.value = index }, () => selected.value === index,
-      ).named("assign-speaker-" + index))).style({ gap: 6, flexWrap: "wrap" }),
-      edit.node,
-      question.node,
-      action("Готово", () => {
-        const text = edit.input.value.trim()
-        if (!text) { error.value = "Введите текст реплики."; return }
-        const changed = text !== message.text || selected.value !== message.speaker
-        let nextQuestions = questions.value
-        if (changed) {
-          nextQuestions = nextQuestions.flatMap(item => {
-            if (!item.turnIds.includes(message.id)) return [item]
-            if (item.suggested && !item.note && !item.agreement && !item.answer) return []
-            return [{ ...item, suggested: false, resolved: false, agreement: item.agreement
-              ? { ...item.agreement, confirmed: [false, false] as [boolean, boolean] } : undefined }]
-          })
-        }
-        const value = question.input.value.trim()
-        if (value !== (manual?.text ?? "")) {
-          nextQuestions = nextQuestions.filter(item => item.id !== manual?.id)
-          if (value) nextQuestions.push({
-            id: manual?.id ?? nextId(), text: value, turnIds: [message.id], note: manual?.note,
-          })
-        }
-        const saved = changed
-          ? saveTranscript(messages.value.map(item => item.id === message.id
-            ? { ...item, text, speaker: selected.value } : item), nextQuestions)
-          : nextQuestions === questions.value || saveQuestions(nextQuestions)
-        if (!saved) {
-          error.value = "Не удалось сохранить правку."
-          return
-        }
-        edit.input.blur()
-        question.input.blur()
-        Router.pop()
-      }).named("save-message"),
-      smallButton("Удалить реплику", () => {
-        edit.input.blur()
-        question.input.blur()
-        confirmMessageDeletion(1, () => removeMessages([message.id]), () => Router.pop())
-      }).named("delete-message"),
-      UIColumn(() => error.value ? [caption(error.value)] : []),
-    ], () => Router.pop()))
+    input.blur()
+    openMessageEditor(message, names.value, updated => {
+      const next = updateDialogueMessage(messages.value, questions.value, updated)
+      return saveTranscript(next.messages, next.questions)
+    }, () => removeMessages([message.id]))
   }
 
   function apply(analysis: Analysis, next: Message[]) {
@@ -345,7 +295,7 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
     if (!saveQuestions(questions.value.map(item => item.id === updated.id ? updated : item))) throw new Error("save_failed")
   })
   const chat = timeline(() => ({ messages: messages.value, questions: questions.value, speakers: names.value }),
-    { editMessage, editQuestion: answer, follow: true, selection })
+    { editMessage, editQuestion: answer, beforeMessageMenu: () => input.blur(), follow: true, selection })
   const tabs = meetingTabs(chat, () => questions.value, answer, () => {
     input.blur()
     if (selection.isActive()) selection.clear()
@@ -381,7 +331,6 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
           audio.canDictate ? smallButton(() => audio.listening() ? "Стоп" : "Слушать", audio.toggleLive, undefined, 13)
             .style({ ...topAction, display: () => device.width >= 320 || audio.listening() ? "flex" : "none" }) : null,
           smallButton("Протокол", review, undefined, 13).style(topAction).named("open-review"),
-          selection.button.style(topAction),
           smallButton("Ещё", () => Router.push(page([
             heading("Заседание"),
             demoRow("Участники", editNames),

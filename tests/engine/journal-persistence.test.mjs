@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { removeDialogueMessages } from "../../src/meeting/dialogue.ts"
+import { removeDialogueMessages, updateDialogueMessage } from "../../src/meeting/dialogue.ts"
 import { decodeHistory } from "../../src/meeting/history.ts"
 
 const encode = (entries, folders = []) => JSON.stringify({ schemaVersion: 1, entries, folders })
@@ -52,4 +52,18 @@ test("preserves the surviving source and removes a question with no sources", ()
   assert.equal(decodeHistory(encode([{ ...entry, ...partial }])).damaged, false)
   assert.deepEqual(removeDialogueMessages(partial.messages, partial.questions, ["second"]),
     { messages: [], questions: [] })
+})
+
+test("editing a reply keeps the user's linked question and reopens it", () => {
+  const question = { ...entry.questions[0], answer: "В архиве.", resolved: true }
+  const suggestion = { id: "suggested", text: "Куда ушёл оригинал?", turnIds: ["first"], suggested: true }
+  const unrelated = { id: "unrelated", text: "Кто проверит?", turnIds: ["second"] }
+  const updated = { ...entry.messages[0], text: "Документ в канцелярии.", speaker: 1 }
+  const next = updateDialogueMessage(entry.messages, [question, suggestion, unrelated], updated)
+  assert.deepEqual(next.messages, [updated, entry.messages[1]])
+  assert.deepEqual(next.questions.map(item => item.id), [question.id, unrelated.id])
+  assert.equal(next.questions[0].resolved, false)
+  assert.equal(next.questions[0].answer, question.answer)
+  assert.deepEqual(next.questions[0].turnIds, question.turnIds)
+  assert.equal(next.questions[1], unrelated)
 })

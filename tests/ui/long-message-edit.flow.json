@@ -14,7 +14,14 @@
     {
       "tap": "Реплика для проверки.",
       "expect": {
-        "node": "edit-message-text"
+        "node": "edit-message-action"
+      }
+    },
+    {
+      "tap": "edit-message-action",
+      "expect": {
+        "node": "edit-message-text",
+        "notNode": "edit-message-question"
       }
     },
     {

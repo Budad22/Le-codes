@@ -1,6 +1,6 @@
 import { isOpenQuestion, questionAnswer } from "../meeting/dialogue"
 import type { Message, Question, Speaker } from "../meeting/dialogue"
-import { action, answerText, caption, field, heading, ink, page, readingText } from "./notebook"
+import { action, answerText, caption, field, heading, ink, messageField, page, readingText } from "./notebook"
 
 export const speakerName = (speaker: Speaker | null, names?: [string, string]) =>
   speaker === null ? "Без автора" : names?.[speaker] || (speaker === 0 ? "Участник 1" : "Участник 2")
@@ -148,7 +148,6 @@ export function meetingTabs(chat: ReturnType<typeof timeline>, read: () => Quest
 export function messageSelection(
   read: () => Message[], addQuestion: (text: string, turnIds: string[]) => void,
   onStart?: () => void,
-  buttonFontSize = 14,
   remove?: (ids: string[]) => boolean,
 ) {
   const active = signal(false)
@@ -165,12 +164,10 @@ export function messageSelection(
     else next.add(id)
     selected.value = next
   }
-  function start(id?: string) {
-    if (!active.value) {
-      onStart?.()
-      active.value = true
-    }
-    if (id && !has(id)) toggle(id)
+  function start(id: string) {
+    onStart?.()
+    selected.value = new Set([id])
+    active.value = true
   }
   const selectedIds = () => read().filter(item => has(item.id)).map(item => item.id)
   function openQuestion() {
@@ -203,8 +200,6 @@ export function messageSelection(
 
   return {
     isActive, has, toggle, clear, start,
-    button: smallButton("Выбрать", () => start(), undefined, buttonFontSize).named("select-messages")
-      .style({ display: () => !active.value && read().length ? "flex" : "none" }),
     toolbar: UIRow(
       smallButton("Отмена", clear, undefined, 13).style({ px: 5 }).named("cancel-selection"),
       UIText(() => selected.value.size ? "Выбрано: " + selected.value.size : "Выберите реплики")
@@ -235,6 +230,63 @@ export function confirmMessageDeletion(count: number, remove: () => boolean, aft
   ], back))
 }
 
+export function openMessageEditor(message: Message, speakers: [string, string] | undefined,
+  save: (updated: Message) => boolean, remove: () => boolean) {
+  const edit = messageField(message.text)
+  const speaker = signal(message.speaker)
+  const error = signal("")
+  edit.input.named("edit-message-text")
+  Router.push(page([
+    heading("Правка реплики", 30),
+    UIRow(...([0, 1, null] as const).map(slot => smallButton(
+      speakerName(slot, speakers), () => { speaker.value = slot }, () => speaker.value === slot,
+    ).named("assign-speaker-" + slot))).style({ gap: 6, flexWrap: "wrap" }),
+    edit.node,
+    action("Сохранить", () => {
+      const text = edit.input.value.trim()
+      if (!text) { error.value = "Введите текст реплики."; return }
+      if ((text !== message.text || speaker.value !== message.speaker) &&
+        !save({ ...message, text, speaker: speaker.value })) {
+        error.value = "Не удалось сохранить правку."
+        return
+      }
+      edit.input.blur()
+      Router.pop()
+    }).named("save-message"),
+    smallButton("Удалить реплику", () => {
+      edit.input.blur()
+      confirmMessageDeletion(1, remove, () => Router.pop())
+    }).named("delete-message"),
+    UIColumn(() => error.value ? [caption(error.value)] : []),
+  ], () => Router.pop()))
+}
+
+function messageMenu(select: (id: string) => void, edit?: (message: Message) => void, beforeOpen?: () => void) {
+  let current: Message | undefined
+  function choose(action: (message: Message) => void) {
+    const message = current
+    current = undefined
+    menu.hide()
+    if (message) action(message)
+  }
+  const menu = UIPopover(
+    smallButton("Выбрать", () => choose(message => select(message.id)))
+      .style({ justifyContent: "flex-start" }).named("select-message-action"),
+    edit ? smallButton("Редактировать", () => choose(edit))
+      .style({ justifyContent: "flex-start" }).named("edit-message-action") : null,
+  ).style({ width: 180, p: 5, gap: 2, bgColor: ink.surface, borderRadius: 13,
+    border: "1px solid " + ink.border }).named("message-menu")
+  return (anchor: UIButton, message: Message) => {
+    const screen = Router.current
+    beforeOpen?.()
+    setTimeout(() => {
+      if (Router.current !== screen || !anchor.getBoundingClientRect()?.height) return
+      current = message
+      menu.show(anchor)
+    }, 0)
+  }
+}
+
 type Row =
   | { key: string; message: Message; name: string }
   | { key: string; question: Question }
@@ -242,8 +294,11 @@ type Row =
 export function timeline(
   read: () => { messages: Message[]; questions: Question[]; speakers?: [string, string] },
   options: { editMessage?: (message: Message) => void; editQuestion?: (question: Question) => void
+    beforeMessageMenu?: () => void
     selection?: ReturnType<typeof messageSelection>; startAt?: Question; follow?: boolean } = {},
 ) {
+  const openMenu = options.selection
+    ? messageMenu(options.selection.start, options.editMessage, options.beforeMessageMenu) : undefined
   const destination = signal({ anchor: options.startAt?.turnIds[0], links: options.startAt?.turnIds ?? [] })
   let list: UIVirtualizedList<Row> | undefined
   let viewport: { lastKey?: string; tail?: { key: string; node: UIColumn | UIRow } } = {}
@@ -335,15 +390,24 @@ export function timeline(
         const padding = { px: 11, py: 8, minHeight: 48, borderRadius: 13, maxWidth: "87%" } as const
         const color = () => select?.has(message.id) ? ink.selection
           : linked.has(message.id) ? ink.peach : message.speaker === 1 ? ink.lavender : ink.surface
-        const content = options.editMessage || select
-          ? UIButton(bubble).style({
+        let content: UIColumn | UIButton
+        if (options.editMessage || select) {
+          const button = UIButton(bubble).style({
             ...padding, bgColor: color, justifyContent: "flex-start",
             border: () => "1px solid " + (select?.has(message.id) ? ink.accent : "transparent"),
-          }).onClick(() => {
+          }).named("message-" + message.id)
+          button.onClick(() => {
             if (select?.isActive()) select.toggle(message.id)
+            else if (openMenu) openMenu(button, message)
             else options.editMessage?.(message)
-          }).onLongPress(() => select?.start(message.id)).named("message-" + message.id)
-          : UIColumn(bubble).style({ ...padding, bgColor: color }).named("message-" + message.id)
+          })
+          if (openMenu) button.onLongPress(() => {
+            if (!select?.isActive()) openMenu(button, message)
+          })
+          content = button
+        } else {
+          content = UIColumn(bubble).style({ ...padding, bgColor: color }).named("message-" + message.id)
+        }
         return track(row, UIRow(content).style({
           px: 16, py: 4, justifyContent: message.speaker === 1 ? "flex-end" : "flex-start",
         }))

@@ -6,10 +6,10 @@ import { removeMeetingAudio } from "../meeting/audio-attachments"
 import { exampleRecording } from "../meeting/examples"
 import { loadHistory, persistHistory } from "../meeting/history"
 import type { Entry, Journal } from "../meeting/history"
-import { dialogueForReview, isOpenQuestion, removeDialogueMessages } from "../meeting/dialogue"
+import { dialogueForReview, isOpenQuestion, removeDialogueMessages, updateDialogueMessage } from "../meeting/dialogue"
 import { analyzeHearingLocally, hearingSummaryVersion, reconcileReviewQuestions } from "../meeting/hearing-review"
-import type { Question } from "../meeting/dialogue"
-import { meetingTabs, messageSelection, openAnswer, questionCard, questionFilter, smallButton, timeline } from "./dialogue"
+import type { Message, Question } from "../meeting/dialogue"
+import { meetingTabs, messageSelection, openAnswer, openMessageEditor, questionCard, questionFilter, smallButton, timeline } from "./dialogue"
 import { action, caption, demoRow, frame, heading, ink, page, sectionTitle } from "./notebook"
 
 const journal = signal<Journal>({ entries: [], folders: [] })
@@ -197,21 +197,34 @@ function showEntry(entry: Entry, edit: EditMeeting, startAt?: Question) {
   const fontSize = 13
   const current = computed(() => journal.value.entries.find(item => item.id === entry.id) ?? entry)
   const more = signal(false)
+  function saveDialogue(next: Pick<Entry, "messages" | "questions">) {
+    const item = current.value
+    try { saveMeeting({ ...item, ...next, summary: "", summaryVersion: undefined, revision: (item.revision ?? 1) + 1 }) }
+    catch { return false }
+    return true
+  }
+  function removeMessages(ids: string[]) {
+    const { messages, questions } = current.value
+    return saveDialogue(removeDialogueMessages(messages, questions, ids))
+  }
+  function editMessage(message: Message) {
+    more.value = false
+    openMessageEditor(message, current.value.speakers, updated => {
+      const { messages, questions } = current.value
+      return saveDialogue(updateDialogueMessage(messages, questions, updated))
+    }, () => removeMessages([message.id]))
+  }
   const selection = messageSelection(() => current.value.messages, (text, turnIds) => {
     const item = current.value
     let sequence = item.questions.length + 1
     while (item.questions.some(question => question.id === "linked-" + sequence)) sequence++
     saveMeeting({ ...item, questions: [...item.questions, { id: "linked-" + sequence, text, turnIds }] })
-  }, () => { more.value = false }, fontSize, ids => {
-    const item = current.value
-    const next = removeDialogueMessages(item.messages, item.questions, ids)
-    try { saveMeeting({ ...item, ...next, summary: "", summaryVersion: undefined, revision: (item.revision ?? 1) + 1 }) }
-    catch { return false }
-    return true
-  })
+  }, () => { more.value = false }, removeMessages)
   const writable = historyWritable()
   const answer = writable ? (question: Question) => editAnswer(entry.id, question) : undefined
-  const chat = timeline(() => current.value, { startAt, selection: writable ? selection : undefined, editQuestion: answer })
+  const chat = timeline(() => current.value, {
+    startAt, selection: writable ? selection : undefined, editMessage: writable ? editMessage : undefined, editQuestion: answer,
+  })
   const tabs = meetingTabs(chat, () => current.value.questions, answer, () => {
     more.value = false
     if (selection.isActive()) selection.clear()
@@ -298,7 +311,6 @@ function showEntry(entry: Entry, edit: EditMeeting, startAt?: Question) {
     UIRow(
       writable ? smallButton("Править", () => edit(current.value), undefined, fontSize)
         .style(toolbarButton).named("edit-transcript") : null,
-      writable ? selection.button.style(toolbarButton) : null,
       smallButton("Протокол", openProtocol, () => true, fontSize)
         .style(toolbarButton).named("saved-protocol"),
       writable ? smallButton("Ещё", () => { more.value = !more.value }, () => more.value, fontSize)

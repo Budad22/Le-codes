@@ -25,6 +25,19 @@ export const isOpenQuestion = (question: Question) =>
 
 export const questionAnswer = (question: Question) => question.answer ?? question.agreement?.answer ?? ""
 
+export function updateDialogueMessage(messages: Message[], questions: Question[], message: Message) {
+  return {
+    messages: messages.map(item => item.id === message.id ? message : item),
+    questions: questions.flatMap(item => {
+      if (!item.turnIds.includes(message.id)) return [item]
+      if (item.suggested && !item.note && !item.agreement && !item.answer) return []
+      const agreement = item.agreement
+        ? { ...item.agreement, confirmed: [false, false] as [boolean, boolean] } : undefined
+      return [{ ...item, suggested: false, resolved: false, agreement }]
+    }),
+  }
+}
+
 export function removeDialogueMessages(messages: Message[], questions: Question[], ids: readonly string[]) {
   const removed = new Set(ids)
   return {
