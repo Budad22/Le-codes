@@ -14,7 +14,7 @@
     { "tap": "unfiled-folder" },
     { "tap": "folder-entry", "expect": { "text": "Сначала покажем черновик." } },
     { "tap": "Сначала покажем черновик.", "expect": { "node": "edit-message-action" } },
-    { "tap": "edit-message-action" },
+    { "tap": "edit-message-action", "expect": { "notText": "Удалить реплику" } },
     { "type": "edit-message-text", "text": "Сначала сверим черновик." },
     { "tap": "save-message", "expect": { "text": "Сначала сверим черновик.", "notNode": "chat-input" } },
     { "tap": "saved-protocol", "expect": { "text": "Краткий протокол" } },

@@ -1,6 +1,6 @@
 import { isOpenQuestion, questionAnswer } from "../meeting/dialogue"
 import type { Message, Question, Speaker } from "../meeting/dialogue"
-import { action, answerText, caption, field, heading, ink, messageField, page, readingText } from "./notebook"
+import { action, answerText, caption, field, heading, ink, messageField, page, readingText, sectionTitle } from "./notebook"
 
 export const speakerName = (speaker: Speaker | null, names?: [string, string]) =>
   speaker === null ? "Без автора" : names?.[speaker] || (speaker === 0 ? "Участник 1" : "Участник 2")
@@ -192,21 +192,21 @@ export function messageSelection(
       UIColumn(() => error.value ? [caption(error.value)] : []),
     ], () => Router.pop()))
   }
-  function openRemoval() {
-    const ids = selectedIds()
+  function requestRemoval(ids: string[], after?: () => void) {
     if (!ids.length || !remove) return
-    confirmMessageDeletion(ids.length, () => remove(ids), clear)
+    confirmMessageDeletion(ids.length, () => remove(ids), after)
   }
 
   return {
     isActive, has, toggle, clear, start,
+    removeOne: remove ? (id: string) => requestRemoval([id]) : undefined,
     toolbar: UIRow(
       smallButton("Отмена", clear, undefined, 13).style({ px: 5 }).named("cancel-selection"),
       UIText(() => selected.value.size ? "Выбрано: " + selected.value.size : "Выберите реплики")
         .style({ fontSize: 13, color: ink.textMuted, flexGrow: 1, flexBasis: 0 }),
       smallButton("Вопрос", openQuestion, () => selected.value.size > 0, 13)
         .style({ px: 5, display: () => selected.value.size > 0 ? "flex" : "none" }).named("question-from-selection"),
-      remove ? smallButton("Удалить", openRemoval, undefined, 13)
+      remove ? smallButton("Удалить", () => requestRemoval(selectedIds(), clear), undefined, 13)
         .style({ px: 5, color: ink.danger, display: () => selected.value.size > 0 ? "flex" : "none" })
         .named("delete-selected-messages") : null,
     ).style({ display: () => active.value ? "flex" : "none", px: 8, py: 4,
@@ -231,7 +231,7 @@ export function confirmMessageDeletion(count: number, remove: () => boolean, aft
 }
 
 export function openMessageEditor(message: Message, speakers: [string, string] | undefined,
-  save: (updated: Message) => boolean, remove: () => boolean) {
+  save: (updated: Message) => boolean) {
   const edit = messageField(message.text)
   const speaker = signal(message.speaker)
   const error = signal("")
@@ -253,27 +253,31 @@ export function openMessageEditor(message: Message, speakers: [string, string] |
       edit.input.blur()
       Router.pop()
     }).named("save-message"),
-    smallButton("Удалить реплику", () => {
-      edit.input.blur()
-      confirmMessageDeletion(1, remove, () => Router.pop())
-    }).named("delete-message"),
     UIColumn(() => error.value ? [caption(error.value)] : []),
   ], () => Router.pop()))
 }
 
-function messageMenu(select: (id: string) => void, edit?: (message: Message) => void, beforeOpen?: () => void) {
+function messageMenu(selection: ReturnType<typeof messageSelection>,
+  edit?: (message: Message) => void, beforeOpen?: () => void) {
   let current: Message | undefined
+  const remove = selection.removeOne
   function choose(action: (message: Message) => void) {
     const message = current
     current = undefined
     menu.hide()
     if (message) action(message)
   }
+  function menuItem(label: string, action: (message: Message) => void, color = ink.text) {
+    return UIButton(sectionTitle(label).style({ fontSize: 14, color, textWrap: "nowrap" }))
+      .style({ minHeight: 44, px: 10, borderRadius: 8, justifyContent: "flex-start",
+        $pressed: { bgColor: ink.lavender } })
+      .onClick(() => choose(action))
+  }
   const menu = UIPopover(
-    smallButton("Выбрать", () => choose(message => select(message.id)))
-      .style({ justifyContent: "flex-start" }).named("select-message-action"),
-    edit ? smallButton("Редактировать", () => choose(edit))
-      .style({ justifyContent: "flex-start" }).named("edit-message-action") : null,
+    menuItem("Выбрать", message => selection.start(message.id)).named("select-message-action"),
+    edit ? menuItem("Редактировать", edit).named("edit-message-action") : null,
+    remove ? menuItem("Удалить реплику", message => remove(message.id), ink.danger)
+      .named("delete-message-action") : null,
   ).style({ width: 180, p: 5, gap: 2, bgColor: ink.surface, borderRadius: 13,
     border: "1px solid " + ink.border }).named("message-menu")
   return (anchor: UIButton, message: Message) => {
@@ -298,7 +302,7 @@ export function timeline(
     selection?: ReturnType<typeof messageSelection>; startAt?: Question; follow?: boolean } = {},
 ) {
   const openMenu = options.selection
-    ? messageMenu(options.selection.start, options.editMessage, options.beforeMessageMenu) : undefined
+    ? messageMenu(options.selection, options.editMessage, options.beforeMessageMenu) : undefined
   const destination = signal({ anchor: options.startAt?.turnIds[0], links: options.startAt?.turnIds ?? [] })
   let list: UIVirtualizedList<Row> | undefined
   let viewport: { lastKey?: string; tail?: { key: string; node: UIColumn | UIRow } } = {}

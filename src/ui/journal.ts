@@ -212,7 +212,7 @@ function showEntry(entry: Entry, edit: EditMeeting, startAt?: Question) {
     openMessageEditor(message, current.value.speakers, updated => {
       const { messages, questions } = current.value
       return saveDialogue(updateDialogueMessage(messages, questions, updated))
-    }, () => removeMessages([message.id]))
+    })
   }
   const selection = messageSelection(() => current.value.messages, (text, turnIds) => {
     const item = current.value

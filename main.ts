@@ -170,7 +170,7 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
     openMessageEditor(message, names.value, updated => {
       const next = updateDialogueMessage(messages.value, questions.value, updated)
       return saveTranscript(next.messages, next.questions)
-    }, () => removeMessages([message.id]))
+    })
   }
 
   function apply(analysis: Analysis, next: Message[]) {
