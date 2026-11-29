@@ -3,6 +3,7 @@ import { transcriptionConnection } from "./transcription"
 import type { TranscriptionConnection } from "./transcription"
 
 const storageKey = "meeting.protocol.hearing-analysis.v1"
+const previousStorageKey = "meeting.protocol.disagreements.v1"
 const analysisPath = "/v1/hearing/analysis"
 const maxRequestBytes = 512 * 1024
 
@@ -12,7 +13,7 @@ export { transcriptionConnection as hearingServerConnection }
 
 export async function readHearingServer(): Promise<TranscriptionConnection | null> {
   try {
-    const saved = await secureStorage.get(storageKey)
+    const saved = await secureStorage.get(storageKey) ?? await secureStorage.get(previousStorageKey)
     if (!saved) return null
     const { origin, token } = JSON.parse(saved)
     return transcriptionConnection(origin, token)
@@ -21,7 +22,10 @@ export async function readHearingServer(): Promise<TranscriptionConnection | nul
 
 export async function saveHearingServer(connection: TranscriptionConnection | null) {
   if (connection) await secureStorage.set(storageKey, JSON.stringify(connection))
-  else await secureStorage.remove(storageKey)
+  else {
+    await secureStorage.remove(previousStorageKey)
+    await secureStorage.remove(storageKey)
+  }
 }
 
 function utf8Length(value: string) {
@@ -67,7 +71,7 @@ export async function checkHearingServer(connection: TranscriptionConnection) {
   throw new Error("Сервер разбора вернул неожиданный ответ.")
 }
 
-export type HearingFinding = Pick<Question, "text" | "turnIds">
+export type HearingFinding = Pick<Question, "text" | "turnIds" | "askTurnIds">
 
 export async function findHearingDisagreements(
   connection: TranscriptionConnection, messages: readonly Message[],
@@ -93,7 +97,10 @@ export async function findHearingDisagreements(
     const text = typeof finding?.question === "string" ? finding.question.trim() : ""
     if (!Array.isArray(linked) || linked.length !== 2 || linked[0] === linked[1] ||
       !linked.every(id => Number.isSafeInteger(id) && id > 0 && id <= source.length) || !text || text.length > 500) continue
-    findings.push({ text, turnIds: linked.map(id => source[id - 1].id) })
+    const directed = finding?.askTurnIds
+    const askTurnIds = Array.isArray(directed) && directed.every(id => linked.includes(id))
+      ? [...new Set(directed)].map(id => source[id - 1].id) : undefined
+    findings.push({ text, turnIds: linked.map(id => source[id - 1].id), askTurnIds })
     if (findings.length === 60) break
   }
   if (!findings.length && payload.disagreements.length) {

@@ -1,0 +1,16 @@
+{
+  "name": "Open a demo from home, inspect a summary source and resolve questions in order",
+  "steps": [
+    { "tap": "home-examples", "expect": { "text": "Примеры" } },
+    { "tap": "example-0", "expect": { "text": "Протокол" } },
+    { "tap": "open-review", "expect": { "text": "В закреплённом сообщении менялась цифра пополнений." } },
+    { "tap": "protocol-summary-source-0", "expect": { "text": "Исходные реплики" } },
+    { "tap": "source-turn-2", "expect": { "text": "Да." } },
+    { "tap": "screen-back" },
+    { "tap": "protocol-answer", "expect": { "text": "Чьи аккаунты учитывались" } },
+    { "type": "shared-answer", "text": "Аккаунты одного участника." },
+    { "tap": "save-and-next", "expect": { "text": "Как менялась сумма" } },
+    { "type": "shared-answer", "text": "Каждый день сумма была разной." },
+    { "tap": "save-decisions", "expect": { "text": "Открытых вопросов нет." } }
+  ]
+}

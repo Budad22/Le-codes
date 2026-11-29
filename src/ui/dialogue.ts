@@ -10,7 +10,7 @@ export function smallButton(label: string | (() => string), click: () => void, a
   return UIButton(UIText(label).style({ fontSize, fontWeight: 600, textWrap: "nowrap", lineClamp: 1, flexShrink: 1,
     color: active ? () => active() ? ink.accent : ink.text : ink.text }))
     .style({
-      minHeight: 44, minWidth: 44, px: 10, py: 4, borderRadius: 10,
+      minHeight: 48, minWidth: 48, px: 10, py: 4, borderRadius: 10,
       bgColor: active ? () => active() ? ink.selection : ink.surface : ink.surface,
       $pressed: { opacity: 0.65, duration: 110 },
     }).onClick(click)
@@ -37,7 +37,7 @@ export function questionCard(
         fontSize: 19, lineHeight: "1.35em", fontWeight: 600, flexGrow: 1, flexBasis: 0, minWidth: 0,
       }),
       UIText("↑").style({ fontSize: 17, color: ink.accent }),
-    ).style({ minHeight: 44, py: 3, gap: 8, alignItems: "center",
+    ).style({ minHeight: 48, py: 3, gap: 8, alignItems: "center",
       justifyContent: "flex-start", $pressed: { opacity: 0.72 } }).onClick(source).named(options.sourceName),
     answer ? UIColumn(
       UIText(open ? "Последний ответ" : "Ответ").style({
@@ -56,27 +56,37 @@ export function questionCard(
   })
 }
 
-export function openAnswer(question: Question, save: (question: Question) => void) {
+export function openAnswer(question: Question, save: (question: Question) => void, options?: {
+  messages: readonly Message[]
+  names?: [string, string]
+  next?: () => void
+}) {
   const open = isOpenQuestion(question)
   const answer = field("Ответ", "О чём договорились?", true)
   const error = signal("")
   answer.input.style({ autofocus: true, minHeight: 92, maxHeight: 220, fontSize: 19, lineHeight: "1.5em" })
   answer.input.value = questionAnswer(question)
   answer.input.named("shared-answer")
-  function apply(resolved: boolean) {
+  const audience = [...new Set(options?.messages
+    .filter(message => message.speaker !== null && question.askTurnIds?.includes(message.id))
+    .map(message => speakerName(message.speaker, options.names)) ?? [])]
+  function apply(resolved: boolean, advance = false) {
     const text = answer.input.value.trim()
     if (resolved && !text) { error.value = "Добавьте ответ."; return }
     try { save({ ...question, answer: text, resolved, agreement: undefined }) }
     catch { error.value = "Не удалось сохранить."; return }
     answer.input.blur()
     Router.pop()
+    if (advance && options?.next) setTimeout(options.next, 0)
   }
   Router.push(page([
     heading(open ? "Ответить" : "Править ответ", 31),
     readingText(question.text, 19),
+    open && audience.length ? caption("Кому задать вопрос · " + audience.join(", ")) : null,
     answer.node,
     question.note ? caption(question.note) : null,
     action(open ? "Решить" : "Сохранить", () => apply(true)).named("save-decisions"),
+    open && options?.next ? smallButton("Решить и дальше", () => apply(true, true)).named("save-and-next") : null,
     open ? null : smallButton("Снова уточнить", () => apply(false)).named("reopen-question"),
     UIColumn(() => error.value ? [caption(error.value)] : []),
   ], () => Router.pop()))

@@ -10,7 +10,7 @@ export function openTranscriptionSettings(
 ) {
   openServerSettings({
     title: "Сервер расшифровки",
-    detail: "Записи и файлы отправляются на этот сервер. Реплики сохраняются на устройстве.",
+    detail: "СудПом готов расшифровывать записи. Здесь можно подключить свой сервер.",
     prefix: "asr",
     current,
     parse: transcriptionConnection,
@@ -52,7 +52,9 @@ export function openServerSettings(options: Settings) {
     saving.value = true
     error.value = ""
     try {
-      const connection = disconnect ? null : options.parse(origin.value, token.value)
+      const address = origin.value.trim().replace(/\/+$/u, "")
+      const key = token.value.trim() || (current?.origin === address ? current.token : "")
+      const connection = disconnect ? null : options.parse(address, key)
       if (connection) await options.check(connection)
       if (closed) return
       await options.persist(connection)
@@ -76,8 +78,9 @@ export function openServerSettings(options: Settings) {
     ).style({ gap: 2 }),
     UIColumn(sectionTitle("Адрес"), origin).style({ gap: 6 }),
     UIColumn(sectionTitle("Ключ"), token).style({ gap: 6 }),
-    action("Подключить", () => { void save() }).named("connect-" + prefix),
+    UIColumn(() => error.value ? [caption(error.value).style({ color: ink.danger })] : []),
+    action(() => saving.value ? "Проверяем подключение…" : current ? "Проверить и сохранить" : "Подключить",
+      () => { void save() }).named("connect-" + prefix),
     current ? smallButton("Отключить", () => { void save(true) }).named("disconnect-" + prefix) : null,
-    UIColumn(() => saving.value ? [caption("Подключаем…")] : error.value ? [caption(error.value)] : []),
   ], back))
 }

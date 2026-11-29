@@ -3,7 +3,7 @@ import type { Message, Question } from "./dialogue"
 
 import { findOpenChoices, summarizeHearing } from "./hearing-summary"
 
-export const hearingSummaryVersion = 4
+export const hearingSummaryVersion = 5
 const uncertain = /(?:не помню|не уверен|не могу (?:сказать|вспомнить|подтвердить)|не удалось (?:установить|подтвердить)|(?:нужно|надо|предстоит) (?:проверить|уточнить|сверить)|возможно|показалось|оспарива|возража|противореч|не соглас)/iu
 const ignored = new Set(["сегодня", "заседание", "утверждает", "сказал", "сообщил", "однако", "проверя", "просматрива", "который"])
 
@@ -14,7 +14,15 @@ const facts = [
     question: "Какая дата подтверждается документами?", normalize: (value: string) => value.toLowerCase().trim() },
   { type: "Сумма", pattern: /\d[\d ,.]* *руб(?:лей|ля|ль|\.)?/giu, question: "Какая сумма подтверждается расчётом?",
     normalize: (value: string) => String(parseFloat(value.replace(/ /g, "").replace(",", "."))) },
+  { type: "День", pattern: /(?<!\p{L})(?:понедельник|вторник|сред[ауые]|четверг|пятниц[ауые]|суббот[ауые]|воскресень[ея])(?!\p{L})/giu,
+    question: "В какой день это произошло?", normalize: (value: string) => value.toLowerCase().slice(0, 4) },
 ]
+
+const tentativeDay = /(?:не помню|не уверен|возможно|могу|смож[еу]|(?:день|дат[ау]) (?:подойд[её]т|удоб)|свобод[её]н|предлагаю|либо|или|если|оговорил|поправл)/iu
+
+function comparableDay(first: Turn, second: Turn) {
+  return ![first, second].some(turn => tentativeDay.test(turn.text) || turn.text.trimEnd().endsWith("?"))
+}
 
 function excerpt(text: string, limit = 210) {
   const tidy = text.trim().replace(/\s+/g, " ")
@@ -77,17 +85,20 @@ function findConflicts(rows: ReturnType<typeof reviewRows>) {
     const neighbor = rows.slice(Math.max(0, index - 8), index).reverse().find(other =>
       !covered.has(other.turn.id) && [...row.terms].filter(term => other.terms.has(term)).length >= 2
       && row.values.some((values, type) => values.length === 1 && other.values[type].length === 1
-        && values[0] !== other.values[type][0]))
+        && values[0] !== other.values[type][0] && (facts[type].type !== "День" || comparableDay(other.turn, row.turn))))
     if (!neighbor || covered.has(row.turn.id)) continue
     const type = row.values.findIndex((values, i) => values.length === 1 && neighbor.values[i].length === 1
-      && values[0] !== neighbor.values[i][0])
+      && values[0] !== neighbor.values[i][0] && (facts[i].type !== "День" || comparableDay(neighbor.turn, row.turn)))
     const turnIds = [neighbor.turn.id, row.turn.id] as const
     const fact = facts[type]
     const values = [neighbor.turn, row.turn].map(turn => Array.from(turn.text.matchAll(fact.pattern))[0][0])
     const description = fact.type === "Время" ? "Время требует сверки."
-      : fact.type === "Дата" ? "Дата требует сверки." : "Сумма требует сверки."
+      : fact.type === "Дата" || fact.type === "День" ? "Дата требует сверки." : "Сумма требует сверки."
     conflicts.push({ ids: turnIds, text: description + " В записи указаны " + values.join(" и ") + "." })
-    questions.push({ turnIds, topic: fact.type, question: fact.question })
+    const material = neighbor.turn.text + " " + row.turn.text
+    const question = fact.type === "День" && /получ/iu.test(material) && /документ/iu.test(material)
+      ? "В какой день были получены документы?" : fact.question
+    questions.push({ turnIds, topic: fact.type, question })
     covered.add(neighbor.turn.id)
     covered.add(row.turn.id)
   }

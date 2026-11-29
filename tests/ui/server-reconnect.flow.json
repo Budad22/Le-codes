@@ -1,0 +1,19 @@
+{
+  "name": "Reuse the saved key only for the same server address",
+  "fixtures": {
+    "https://audio.example.test/v1/health": { "status": 200, "json": { "ready": true } }
+  },
+  "steps": [
+    { "tap": "new-meeting" },
+    { "tap": "meeting-options" },
+    { "tap": "asr-settings" },
+    { "type": "asr-origin", "text": "https://audio.example.test" },
+    { "type": "asr-token", "text": "tttttttttttttttttttttttttttttttt" },
+    { "tap": "connect-asr", "expect": { "text": "Участники" } },
+    { "tap": "asr-settings", "expect": { "text": "Проверить и сохранить" } },
+    { "tap": "connect-asr", "expect": { "text": "Участники" } },
+    { "tap": "asr-settings" },
+    { "fill": "asr-origin", "text": "https://different.example.test" },
+    { "tap": "connect-asr", "expect": { "text": "Проверьте ключ сервера." } }
+  ]
+}

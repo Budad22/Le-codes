@@ -13,6 +13,7 @@ export type Question = {
   id: string
   text: string
   turnIds: string[]
+  askTurnIds?: string[]
   note?: string
   agreement?: { answer: string; confirmed: [boolean, boolean] }
   answer?: string
@@ -24,6 +25,11 @@ export const isOpenQuestion = (question: Question) =>
   !(question.resolved ?? question.agreement?.confirmed.every(Boolean))
 
 export const questionAnswer = (question: Question) => question.answer ?? question.agreement?.answer ?? ""
+
+export function nextOpenQuestion(questions: readonly Question[], id: string) {
+  const position = questions.findIndex(question => question.id === id)
+  return questions.slice(position + 1).find(isOpenQuestion) ?? questions.slice(0, Math.max(0, position)).find(isOpenQuestion)
+}
 
 export function updateDialogueMessage(messages: Message[], questions: Question[], message: Message) {
   return {
@@ -46,7 +52,8 @@ export function removeDialogueMessages(messages: Message[], questions: Question[
       const turnIds = question.turnIds.filter(id => !removed.has(id))
       if (turnIds.length === question.turnIds.length) return [question]
       if (!turnIds.length || (question.suggested && !questionAnswer(question) && !question.note)) return []
-      return [{ ...question, turnIds }]
+      return [{ ...question, turnIds,
+        ...(question.askTurnIds ? { askTurnIds: question.askTurnIds.filter(id => !removed.has(id)) } : {}) }]
     }),
   }
 }

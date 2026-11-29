@@ -16,7 +16,7 @@ export const ink = theme({
   accent: "#344D61",
   onAccent: "#FFFCF4",
   border: "#DBD7CB",
-  fieldBorder: "#8F969A",
+  fieldBorder: "#78818A",
   lavender: "#E9E9E2",
   selection: "#E0D4B7",
   peach: "#F1ECDD",
@@ -55,7 +55,7 @@ export function sectionTitle(text: string) {
   return UIText(text).style({ fontSize: 16, fontWeight: 600 })
 }
 
-export function action(label: string, click: () => void) {
+export function action(label: string | (() => string), click: () => void) {
   return UIButton(
     UIText(label).style({ color: ink.onAccent, fontSize: 16, fontWeight: 600, flexShrink: 1,
       lineHeight: "1.25em" }),
@@ -122,7 +122,7 @@ export function homeIntro() {
     UIRow(
       heading("Заседания", 40).style({ flexGrow: 1, flexBasis: 0 }),
     ).style({ alignItems: "center", gap: 6 }),
-    UIText("Записи, реплики и вопросы.").style({
+    UIText("Из аудио в протокол со ссылками на реплики.").style({
       fontSize: 16, color: ink.textMuted, lineHeight: "1.45em", maxWidth: 310,
     }),
   ).style({ gap: 11, px: 19, py: 20, borderRadius: 13, bgColor: ink.lavender, border: "1px solid " + ink.border })

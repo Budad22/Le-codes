@@ -1,5 +1,6 @@
 import { dialogueForReview, isOpenQuestion } from "../meeting/dialogue"
 import type { Message, Question } from "../meeting/dialogue"
+import type { SummaryPoint } from "../contracts/meeting-engine"
 import { analyzeExample } from "../meeting/examples"
 import { analyzeHearingLocally, findLocalHearingDisagreements, hearingSummaryVersion } from "../meeting/hearing-review"
 import { findHearingDisagreements, mergeHearingFindings, readHearingServer } from "../meeting/hearing-analysis"
@@ -10,13 +11,15 @@ import { caption, frame, heading, ink, page, readingText, sectionTitle } from ".
 
 type ProtocolData = {
   summary: string
+  summaryPoints?: readonly SummaryPoint[]
   summaryVersion?: number
   messages: Message[]
   questions: Question[]
   speakers?: [string, string]
 }
 
-function openSources(read: () => ProtocolData, question: Question) {
+function openSources(read: () => ProtocolData, source: Question | SummaryPoint) {
+  const question: Question = { id: "id" in source ? source.id : "summary-source", text: source.text, turnIds: [...source.turnIds] }
   const ids = question.turnIds.filter(id => read().messages.some(message => message.id === id))
   if (!ids.length) return
   const current = signal(ids[0])
@@ -49,12 +52,13 @@ export function protocolScreen(
     closed = true
     Router.pop()
   }
-  const generated = signal<{ messages: Message[]; text: string } | null>(null)
+  const generated = signal<{ messages: Message[]; review: ModelReview } | null>(null)
   const pending = signal(false)
   const recapFailed = signal(false)
   const checking = signal(false)
   const analysisStatus = signal("")
-  const exampleRecap = computed(() => analyzeExample(dialogueForReview(read().messages), 1)?.summary)
+  const exampleRecap = computed(() => analyzeExample(dialogueForReview(read().messages), 1))
+  const localRecap = computed(() => analyzeHearingLocally(dialogueForReview(read().messages), 1))
 
   async function runRecap() {
     const data = read()
@@ -67,7 +71,7 @@ export function protocolScreen(
       const result = await reviewWithModel(data.messages, active)
       if (!active()) return
       if (result) {
-        generated.value = { messages: data.messages, text: result.summary }
+        generated.value = { messages: data.messages, review: result }
         saveRecap(result)
       } else recapFailed.value = true
     } finally {
@@ -115,13 +119,6 @@ export function protocolScreen(
       checking.value = false
     }
   }
-  const summary = computed(() => {
-    const data = read()
-    if (data.summary && (data.summaryVersion === hearingSummaryVersion || data.summaryVersion === modelRecapVersion)) {
-      return data.summary
-    }
-    return data.messages.length ? analyzeHearingLocally(dialogueForReview(data.messages), 1).summary : ""
-  })
   return page([
     heading("Краткий протокол", 33)
       .style({ fontSize: "clamp(22px, 9.5vw, 33px)", textWrap: "nowrap" }).named("protocol-title"),
@@ -140,16 +137,20 @@ export function protocolScreen(
     UIColumn(() => {
       const data = read()
       const cached = generated.value
-      const recap = exampleRecap.value || (cached?.messages === data.messages ? cached.text : "") ||
-        (data.summaryVersion === modelRecapVersion ? summary.value : "")
-      if (recap) return recap.split(/\n+/u).filter(Boolean).map(line => readingText(line))
-      return summary.value ? summary.value.split(/\n{2,}/u).map(block => {
-        const [title, ...points] = block.split("\n")
-        return points.length ? UIColumn(
-          sectionTitle(title),
-          ...points.map(point => readingText(point)),
-        ).style({ gap: 5 }) : readingText(title)
-      }) : [caption("Сначала добавьте реплики.")]
+      if (!data.messages.length) return [caption("Сначала добавьте реплики.")]
+      const validSaved = data.summary && (data.summaryVersion === modelRecapVersion ||
+        (data.summaryVersion === hearingSummaryVersion && data.summaryPoints?.length))
+      const review = exampleRecap.value ?? (cached?.messages === data.messages ? cached.review : undefined) ??
+        (validSaved ? data : localRecap.value)
+      const points = review.summaryPoints
+      if (!points?.length) return review.summary.split(/\n+/u).filter(Boolean).map(line => readingText(line))
+      return points.map((point, index) => UIColumn(
+        point.section && point.section !== points[index - 1]?.section ? sectionTitle(point.section) : null,
+        UIButton(readingText(point.text).style({ flexGrow: 1, flexBasis: 0, minWidth: 0 }),
+          UIText("›").style({ color: ink.accent, fontSize: 24 }))
+          .style({ minHeight: 48, gap: 8, py: 5, alignItems: "center", $pressed: { opacity: 0.72 } })
+          .onClick(() => openSources(read, point)).named("protocol-summary-source-" + index),
+      ).style({ gap: 4 }))
     }).style({
       p: 15, gap: 13, borderRadius: 12, bgColor: ink.surface, border: "1px solid " + ink.border,
     }).named("hearing-summary"),

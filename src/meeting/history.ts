@@ -1,4 +1,5 @@
 import type { Message, Question } from "./dialogue"
+import type { SummaryPoint } from "../contracts/meeting-engine"
 
 export type Entry = {
   id: string
@@ -8,6 +9,7 @@ export type Entry = {
   questions: Question[]
   summary: string
   summaryVersion?: number
+  summaryPoints?: readonly SummaryPoint[]
   folders: string[]
   revision?: number
   speakers?: [string, string]
@@ -49,6 +51,8 @@ function message(value: unknown): value is Message {
 function question(value: unknown): value is Question {
   return record(value) && text(value.id) && text(value.text)
     && Array.isArray(value.turnIds) && value.turnIds.length > 0 && value.turnIds.every(text)
+    && (value.askTurnIds === undefined || (Array.isArray(value.askTurnIds) &&
+      value.askTurnIds.every(id => text(id) && (value.turnIds as string[]).includes(id))))
     && (value.note === undefined || text(value.note))
     && (value.agreement === undefined || agreement(value.agreement))
     && (value.answer === undefined || text(value.answer))
@@ -93,7 +97,12 @@ function readEntry(value: unknown): Entry {
   const ids = new Set(value.messages.map(item => item.id))
   if (ids.size !== value.messages.length || new Set(value.questions.map(item => item.id)).size !== value.questions.length
     || value.questions.some(item => item.turnIds.some(anchor => !ids.has(anchor)))) throw new Error("Invalid message links")
-  return { ...base, messages: value.messages, questions: value.questions }
+  const summaryPoints = Array.isArray(value.summaryPoints) ? value.summaryPoints.filter((point): point is SummaryPoint =>
+    record(point) && text(point.text) && Boolean(point.text.trim()) && point.text.length <= 500 &&
+    (point.section === undefined || text(point.section)) && Array.isArray(point.turnIds) &&
+    point.turnIds.length > 0 && point.turnIds.length <= 6 && new Set(point.turnIds).size === point.turnIds.length &&
+    point.turnIds.every(id => text(id) && ids.has(id))) : undefined
+  return { ...base, messages: value.messages, questions: value.questions, summaryPoints }
 }
 
 export function decodeHistory(raw: string | null): { journal: Journal; damaged: boolean } {

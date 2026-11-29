@@ -1,0 +1,14 @@
+{
+  "name": "Link the same witness's conflicting weekdays to both source replies",
+  "steps": [
+    { "tap": "new-meeting" },
+    { "type": "chat-input", "text": "Я получил документы в понедельник." },
+    { "tap": "send-message" },
+    { "type": "chat-input", "text": "Документы я получил в среду." },
+    { "tap": "send-message" },
+    { "tap": "open-review", "expect": { "text": "В какой день были получены документы?" } },
+    { "tap": "protocol-question-source", "expect": { "text": "Исходные реплики" } },
+    { "tap": "source-turn-1", "expect": { "text": "Я получил документы в понедельник." } },
+    { "tap": "source-turn-2", "expect": { "text": "Документы я получил в среду." } }
+  ]
+}

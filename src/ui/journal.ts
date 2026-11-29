@@ -7,7 +7,7 @@ import { removeMeetingAudio } from "../meeting/audio-attachments"
 import { exampleRecording } from "../meeting/examples"
 import { loadHistory, persistHistory } from "../meeting/history"
 import type { Entry, Journal } from "../meeting/history"
-import { dialogueForReview, isOpenQuestion, removeDialogueMessages, updateDialogueMessage } from "../meeting/dialogue"
+import { dialogueForReview, isOpenQuestion, nextOpenQuestion, removeDialogueMessages, updateDialogueMessage } from "../meeting/dialogue"
 import { analyzeHearingLocally, hearingSummaryVersion, reconcileReviewQuestions } from "../meeting/hearing-review"
 import type { Message, Question } from "../meeting/dialogue"
 import { meetingTabs, messageSelection, openAnswer, openMessageEditor, questionCard, questionFilter, smallButton, timeline } from "./dialogue"
@@ -80,10 +80,19 @@ function journalRow(title: string, detail: string, click: () => void) {
 }
 
 function editAnswer(entryId: string, question: Question) {
+  const saved = journal.value.entries.find(item => item.id === entryId)
+  if (!saved) return
   openAnswer(question, answer => {
     const current = journal.value.entries.find(item => item.id === entryId)
     if (!current) throw new Error("Meeting not found")
     saveMeeting({ ...current, questions: current.questions.map(item => item.id === answer.id ? answer : item) })
+  }, {
+    messages: saved.messages, names: saved.speakers,
+    next: nextOpenQuestion(saved.questions, question.id) ? () => {
+      const current = journal.value.entries.find(item => item.id === entryId)
+      const next = current && nextOpenQuestion(current.questions, question.id)
+      if (next) editAnswer(entryId, next)
+    } : undefined,
   })
 }
 
@@ -200,7 +209,7 @@ function showEntry(entry: Entry, edit: EditMeeting, startAt?: Question) {
   const more = signal(false)
   function saveDialogue(next: Pick<Entry, "messages" | "questions">) {
     const item = current.value
-    try { saveMeeting({ ...item, ...next, summary: "", summaryVersion: undefined, revision: (item.revision ?? 1) + 1 }) }
+    try { saveMeeting({ ...item, ...next, summary: "", summaryPoints: undefined, summaryVersion: undefined, revision: (item.revision ?? 1) + 1 }) }
     catch { return false }
     return true
   }
@@ -247,7 +256,7 @@ function showEntry(entry: Entry, edit: EditMeeting, startAt?: Question) {
         return id
       }
       const questions = reconcileReviewQuestions(review, item.messages, item.questions, nextId)
-      try { saveMeeting({ ...item, questions, summary: review.summary, summaryVersion: version }) }
+      try { saveMeeting({ ...item, questions, summary: review.summary, summaryPoints: review.summaryPoints, summaryVersion: version }) }
       catch { toast("Не удалось сохранить протокол.") }
     }
     if (historyWritable() && item.summaryVersion !== hearingSummaryVersion && item.summaryVersion !== modelRecapVersion && item.messages.length) {

@@ -3,7 +3,7 @@ import { analyzeHearingLocally, hearingSummaryVersion, reconcileReviewQuestions 
 import { protocolScreen } from "./src/ui/protocol"
 import { modelRecapVersion } from "./src/meeting/recap"
 import type { ModelReview } from "./src/meeting/recap"
-import { dialogueForReview, dialogueFromAudio, removeDialogueMessages, updateDialogueMessage } from "./src/meeting/dialogue"
+import { dialogueForReview, dialogueFromAudio, nextOpenQuestion, removeDialogueMessages, updateDialogueMessage } from "./src/meeting/dialogue"
 import type { Message, Question, Speaker } from "./src/meeting/dialogue"
 import type { Analysis, MeetingProcessing } from "./src/contracts/meeting-engine"
 import type { Entry } from "./src/meeting/history"
@@ -16,7 +16,7 @@ import { action, caption, demoRow, field, frame, heading, homeIntro, ink, landsc
 
 let sequence = 0
 
-function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?: string) {
+function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?: string, browseExamples = false) {
   const messages = signal<Message[]>(initial?.messages ?? [])
   const questions = signal<Question[]>(initial?.questions ?? [])
   const names = signal<[string, string]>(initial?.speakers ?? ["", ""])
@@ -31,6 +31,7 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
   const id = initial?.id ?? date.getTime() + "-" + (++sequence)
   const nextId = () => "turn-" + Date.now() + "-" + (++sequence)
   let summary = initial?.summary ?? ""
+  let summaryPoints = initial?.summaryPoints
   let summaryVersion = initial?.summaryVersion
   let revision = initial?.revision ?? 1
   let closed = false
@@ -40,8 +41,8 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
   const saveFailed = signal(false)
   let audioScreen: UIScreen | undefined
 
-  function store(draft: Pick<Entry, "messages" | "questions" | "summary" | "summaryVersion" | "revision"> = {
-    messages: messages.value, questions: questions.value, summary, summaryVersion, revision,
+  function store(draft: Pick<Entry, "messages" | "questions" | "summary" | "summaryPoints" | "summaryVersion" | "revision"> = {
+    messages: messages.value, questions: questions.value, summary, summaryPoints, summaryVersion, revision,
   }, force = false) {
     if (!draft.messages.length && !stored && !force) return
     const entry: Entry = {
@@ -69,23 +70,26 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
     messages.value = [...messages.value, ...items.map(item => ({ ...item, id: nextId() }))]
     revision++
     summary = ""
+    summaryPoints = undefined
     summaryVersion = undefined
     feedback.value = ""
     persist()
   }
 
   const readProtocol = () => ({ messages: messages.value, questions: questions.value, speakers: names.value,
-    summary, summaryVersion })
+    summary, summaryPoints, summaryVersion })
   function saveModelRecap(review: ModelReview) {
     const next = reconcileReviewQuestions(review, messages.value, questions.value, nextId)
-    try { store({ messages: messages.value, questions: next, summary: review.summary, summaryVersion: modelRecapVersion, revision }) }
+    try { store({ messages: messages.value, questions: next, summary: review.summary,
+      summaryPoints: review.summaryPoints, summaryVersion: modelRecapVersion, revision }) }
     catch { toast("Не удалось сохранить протокол."); return }
     summary = review.summary
+    summaryPoints = review.summaryPoints
     summaryVersion = modelRecapVersion
     questions.value = next
   }
   function saveQuestions(next: Question[]) {
-    try { store({ messages: messages.value, questions: next, summary, summaryVersion, revision }) }
+    try { store({ messages: messages.value, questions: next, summary, summaryPoints, summaryVersion, revision }) }
     catch { return false }
     questions.value = next
     return true
@@ -134,6 +138,7 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
     questions.value = nextQuestions
     revision++
     summary = ""
+    summaryPoints = undefined
     summaryVersion = undefined
     feedback.value = ""
     return true
@@ -180,13 +185,14 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
   function apply(analysis: Analysis, next: Message[]) {
     const nextQuestions = reconcileReviewQuestions(analysis, next, questions.value, nextId)
     try {
-      store({ messages: next, questions: nextQuestions, summary: analysis.summary,
+      store({ messages: next, questions: nextQuestions, summary: analysis.summary, summaryPoints: analysis.summaryPoints,
         summaryVersion: hearingSummaryVersion, revision: analysis.revision })
     }
     catch { saveFailed.value = true; return false }
     messages.value = next
     questions.value = nextQuestions
     summary = analysis.summary
+    summaryPoints = analysis.summaryPoints
     summaryVersion = hearingSummaryVersion
     revision = analysis.revision
     feedback.value = ""
@@ -297,6 +303,12 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
 
   const answer = (question: Question) => openAnswer(question, updated => {
     if (!saveQuestions(questions.value.map(item => item.id === updated.id ? updated : item))) throw new Error("save_failed")
+  }, {
+    messages: messages.value, names: names.value,
+    next: nextOpenQuestion(questions.value, question.id) ? () => {
+      const next = nextOpenQuestion(questions.value, question.id)
+      if (next) answer(next)
+    } : undefined,
   })
   const chat = timeline(() => ({ messages: messages.value, questions: questions.value, speakers: names.value }),
     { editMessage, editQuestion: answer, beforeMessageMenu: () => input.blur(), follow: true, selection })
@@ -317,7 +329,7 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
 
   const topAction = { flexGrow: 1, flexShrink: 0, px: 3 } as const
 
-  return frame(UIColumn(
+  const screen = frame(UIColumn(
     UIColumn(
       UIColumn(
         UIText(initial ? "Правка заседания" : "Новое заседание").style({
@@ -332,8 +344,9 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
         tabs.bar.style({ $landscape: { flexBasis: "33%", px: 0, pb: 0 } }),
         UIRow(
           smallButton("Аудио", () => openAudio(), undefined, 13).style(topAction).named("open-audio-input"),
-          audio.canDictate ? smallButton(() => audio.listening() ? "Стоп" : "Слушать", audio.toggleLive, undefined, 13)
-            .style({ ...topAction, display: () => device.width >= 320 || audio.listening() ? "flex" : "none" }) : null,
+          audio.canDictate ? smallButton(() => audio.listening() ? "Стоп" : "Диктовать", audio.toggleLive, undefined, 13)
+            .style({ ...topAction, display: () => device.width >= 320 || audio.listening() ? "flex" : "none" })
+            .named("live-dictation") : null,
           smallButton("Протокол", review, undefined, 13).style(topAction).named("open-review"),
           smallButton("Ещё", () => Router.push(page([
             heading("Заседание"),
@@ -387,12 +400,19 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
     }).named("message-composer"),
   ).style({ flexGrow: 1, flexShrink: 1, flexBasis: 0 }), back,
   () => tabs.fromQuestion() ? "К вопросам" : tabs.questionsOpen() ? "К диалогу" : "Назад")
+  return browseExamples ? screen.onOpen(() => {
+    if (!browseExamples) return
+    browseExamples = false
+    setTimeout(() => { if (Router.current === screen) showExamples() }, 0)
+  }) : screen
 }
 
 function startApp(processing?: MeetingProcessing) {
   Router.init(page([
     homeIntro(),
     historyWritable() ? action("Новое заседание", () => Router.push(compose(undefined, processing))).named("new-meeting") : null,
+    historyWritable() ? demoRow("Открыть пример", () => Router.push(compose(undefined, processing, undefined, true)))
+      .named("home-examples") : null,
     ...journalSections(entry => Router.push(compose(entry, processing)),
       folder => Router.push(compose(undefined, processing, folder))),
   ]))

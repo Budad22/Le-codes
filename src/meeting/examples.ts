@@ -7,7 +7,7 @@ type Example = {
   audio: string
   speakers: [string, string]
   lines: readonly [Speaker, string][]
-  summary: string
+  summary: readonly { text: string; at: readonly number[] }[]
   questions: readonly { at: [number, number]; text: string }[]
 }
 
@@ -29,7 +29,11 @@ export const examples: readonly Example[] = [
       [0, "Это с вас троих, получается, две…"],
       [1, "С него аккаунты только."],
     ],
-    summary: "Участники уточнили, что речь о закреплённом сообщении, где менялась цифра пополнений. На вопрос о ежедневном пополнении прозвучал ответ, что оно различалось. Предположение о трёх участниках поправили указанием на аккаунты одного человека.",
+    summary: [
+      { text: "В закреплённом сообщении менялась цифра пополнений.", at: [3, 4] },
+      { text: "Сумма пополнений различалась каждый день.", at: [5, 6] },
+      { text: "Уточнили, что речь шла об аккаунтах одного человека.", at: [8, 9] },
+    ],
     questions: [
       { at: [8, 9], text: "Чьи аккаунты учитывались в пополнениях?" },
       { at: [5, 6], text: "Как менялась сумма ежедневных пополнений?" },
@@ -47,7 +51,11 @@ export const examples: readonly Example[] = [
       [0, "То есть дополнительные?"],
       [1, "Да."],
     ],
-    summary: "Суд запросил мнение сторон о продолжении рассмотрения при имеющейся явке. Участник возразил из-за отсутствия подсудимого и попросил дополнительные запросы о выписках. Суд уточнил, что речь о дополнительных запросах.",
+    summary: [
+      { text: "Суд спросил, можно ли продолжать заседание при имеющейся явке.", at: [0] },
+      { text: "Участник возразил из-за отсутствия подсудимого.", at: [1] },
+      { text: "Участник попросил направить дополнительные запросы о выписках.", at: [2, 3, 4] },
+    ],
     questions: [
       { at: [0, 1], text: "Можно ли продолжить рассмотрение при имеющейся явке?" },
     ],
@@ -65,7 +73,10 @@ export const examples: readonly Example[] = [
       [0, "По почте получили?"],
       [1, "По почте я уже сходил и получил ещё и такое письменное."],
     ],
-    summary: "Суд уточнил дату и способ получения документов о заседании. Участник назвал 12 июля, затем описал СМС и письменное извещение. Отдельную дату получения письменного извещения в отрывке не назвали.",
+    summary: [
+      { text: "На вопрос о дате получения постановления участник назвал 12 июля.", at: [0, 1] },
+      { text: "Участник сначала получил СМС, затем письменное извещение по почте.", at: [2, 3, 4, 5] },
+    ],
     questions: [
       { at: [1, 5], text: "К какой из форм извещения относится дата 12 июля?" },
     ],
@@ -83,8 +94,9 @@ export function analyzeExample(turns: readonly Turn[], revision: number): Analys
   if (!example) return null
   return {
     revision,
-    summary: example.summary,
+    summary: example.summary.map(point => point.text).join("\n"),
     summaryTurnIds: turns.map(turn => turn.id),
+    summaryPoints: example.summary.map(point => ({ text: point.text, turnIds: point.at.map(index => turns[index].id) })),
     questions: example.questions.map(question => ({
       turnIds: [turns[question.at[0]].id, turns[question.at[1]].id],
       topic: example.title,

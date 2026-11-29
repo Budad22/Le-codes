@@ -190,5 +190,6 @@ export function summarizeHearing(turns: readonly Turn[], conflicts: readonly Poi
       : turns.some(turn => turn.text.trim()) ? "В диалоге прозвучали только короткие ответы или приветствия."
         : "В заседании пока нет реплик.",
     summaryTurnIds: turns.map(turn => turn.id).filter(id => covered.has(id)),
+    summaryPoints: groups.flatMap(([section, points]) => points.map(point => ({ text: point.text, turnIds: point.ids, section }))),
   }
 }

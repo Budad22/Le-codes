@@ -6,10 +6,13 @@ export type Turn = {
   endMs?: number
 }
 
+export type SummaryPoint = { text: string; turnIds: readonly string[]; section?: string }
+
 export type Analysis = {
   revision: number
   summary: string
   summaryTurnIds: readonly string[]
+  summaryPoints?: readonly SummaryPoint[]
   questions: readonly {
     turnIds: readonly [string] | readonly [string, string]
     topic: string
