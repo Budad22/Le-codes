@@ -1,5 +1,6 @@
 import { protocolScreen } from "./protocol"
 import { openHearingServerSettings } from "./analysis-settings"
+import { openServerGuide } from "./server-guide"
 import { audioFiles } from "./audio-files"
 import { modelRecapVersion } from "../meeting/recap"
 import { removeMeetingAudio } from "../meeting/audio-attachments"
@@ -286,7 +287,7 @@ function showEntry(entry: Entry, edit: EditMeeting, startAt?: Question) {
     ).style({ $landscape: { flexDirection: "row", px: 12, pt: 5, pb: 4, gap: 8 } }),
     selection.toolbar,
     tabs.pager,
-    UIColumn(
+    UIScrollable(UIColumn(
       demoRow("Папки заседания", () => {
         more.value = false
         chooseFolders(selected => {
@@ -297,6 +298,10 @@ function showEntry(entry: Entry, edit: EditMeeting, startAt?: Question) {
         more.value = false
         void openHearingServerSettings()
       }).named("saved-hearing-server-settings"),
+      demoRow("Запуск серверов", () => {
+        more.value = false
+        openServerGuide()
+      }).named("saved-server-guide"),
       deleteButton("Удалить заседание", () => {
         more.value = false
         confirmDeletion(
@@ -305,7 +310,8 @@ function showEntry(entry: Entry, edit: EditMeeting, startAt?: Question) {
           () => update({ ...journal.value, entries: journal.value.entries.filter(item => item.id !== entry.id) }),
         )
       }).style({ justifyContent: "flex-start" }).named("delete-meeting"),
-    ).style({ mx: 12, mb: 6, px: 12, py: 4, borderRadius: 12, bgColor: ink.surface,
+    ).style({ px: 12, py: 4 })).style({ mx: 12, mb: 6, maxHeight: 210, flexShrink: 1,
+      borderRadius: 12, bgColor: ink.surface, $landscape: { maxHeight: 144 },
       border: "1px solid " + ink.border,
       display: () => more.value && !selection.isActive() && !tabs.questionsOpen() ? "flex" : "none" }),
     UIRow(

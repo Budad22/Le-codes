@@ -405,8 +405,8 @@ export function timeline(
             else if (openMenu) openMenu(button, message)
             else options.editMessage?.(message)
           })
-          if (openMenu) button.onLongPress(() => {
-            if (!select?.isActive()) openMenu(button, message)
+          if (select) button.onLongPress(() => {
+            if (!select.isActive()) select.start(message.id)
           })
           content = button
         } else {

@@ -45,6 +45,12 @@
     {
       "tap": "new-meeting"
     },
+    { "tap": "meeting-options" },
+    { "tap": "server-guide", "expect": { "text": "Запуск серверов" } },
+    { "scroll": "page-content", "by": 2400 },
+    { "expect": { "text": "tailscale serve --bg --https=8444 18740" } },
+    { "tap": "screen-back" },
+    { "tap": "screen-back" },
     {
       "type": "chat-input",
       "text": "Акт передали представителю."
@@ -74,6 +80,9 @@
     {
       "tap": "saved-meeting-more"
     },
+    { "tap": "saved-server-guide", "expect": { "text": "Запуск серверов" } },
+    { "tap": "screen-back", "expect": { "node": "saved-protocol" } },
+    { "tap": "saved-meeting-more" },
     {
       "tap": "saved-hearing-server-settings",
       "expect": {
@@ -133,7 +142,7 @@
     {
       "tap": "find-hearing-disagreements",
       "expect": {
-        "text": "Новых несостыковок нет."
+        "text": "Новых несовпадений нет."
       }
     },
     {
@@ -164,8 +173,9 @@
       "tap": "saved-protocol",
       "expect": {
         "text": "Был ли акт передан представителю?",
-        "notNode": "find-hearing-disagreements"
+        "node": "find-hearing-disagreements"
       }
-    }
+    },
+    { "tap": "find-hearing-disagreements", "expect": { "text": "Новых несовпадений нет." } }
   ]
 }

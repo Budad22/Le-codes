@@ -61,11 +61,13 @@ export function reconcileReviewQuestions(
   return [...kept, ...generated, ...answered]
 }
 
-export function analyzeHearingLocally(turns: readonly Turn[], revision: number): Analysis {
-  const transcript = turns.filter(turn => turn.text.trim())
-  const rows = transcript.map(turn => ({
+function reviewRows(turns: readonly Turn[]) {
+  return turns.filter(turn => turn.text.trim()).map(turn => ({
     turn, terms: terms(turn.text), values: facts.map(fact => matchValues(turn.text, fact)),
   }))
+}
+
+function findConflicts(rows: ReturnType<typeof reviewRows>) {
   const conflicts: { text: string; ids: readonly string[] }[] = []
   const questions: Analysis["questions"][number][] = []
   const covered = new Set<string>()
@@ -105,6 +107,18 @@ export function analyzeHearingLocally(turns: readonly Turn[], revision: number):
     covered.add(row.turn.id)
   }
 
+  return { conflicts, questions, covered }
+}
+
+export function findLocalHearingDisagreements(turns: readonly Turn[]) {
+  return findConflicts(reviewRows(turns)).questions.map(({ question, turnIds }) => ({
+    text: question, turnIds: [...turnIds],
+  }))
+}
+
+export function analyzeHearingLocally(turns: readonly Turn[], revision: number): Analysis {
+  const rows = reviewRows(turns)
+  const { conflicts, questions, covered } = findConflicts(rows)
   for (const [index, row] of rows.entries()) {
     if (questions.length === 6) break
     if (covered.has(row.turn.id)) continue
@@ -127,7 +141,7 @@ export function analyzeHearingLocally(turns: readonly Turn[], revision: number):
 
   return {
     revision,
-    ...summarizeHearing(transcript, conflicts),
+    ...summarizeHearing(rows.map(row => row.turn), conflicts),
     questions,
   }
 }

@@ -1,0 +1,18 @@
+{
+  "name": "Offer local disagreement checking without a server",
+  "steps": [
+    { "tap": "new-meeting" },
+    { "type": "chat-input", "text": "Передача документа представителю состоялась в 18:40." },
+    { "tap": "send-message" },
+    { "tap": "open-review", "expect": { "text": "Найти несовпадения" } },
+    { "tap": "find-hearing-disagreements", "expect": { "text": "Добавьте хотя бы две реплики." } },
+    { "tap": "screen-back" },
+    { "tap": "speaker-1" },
+    { "type": "chat-input", "text": "Передача документа представителю состоялась в 18:50." },
+    { "tap": "send-message" },
+    { "tap": "open-review" },
+    { "tap": "find-hearing-disagreements", "expect": { "text": "Новых несовпадений нет." } },
+    { "tap": "protocol-question-source", "expect": { "text": "Передача документа представителю состоялась в 18:40." } },
+    { "tap": "source-turn-2", "expect": { "text": "Передача документа представителю состоялась в 18:50." } }
+  ]
+}
