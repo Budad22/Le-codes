@@ -136,6 +136,27 @@ def closes_sentence(text: str) -> bool:
     return text.rstrip(" \t\r\n»”\"’')]}—–").endswith(SENTENCE_END)
 
 
+def keep_echoed_question_together(aligned: list[AlignedWord], start: int, stop: int) -> bool:
+    if start < 2 or stop + 1 >= len(aligned):
+        return False
+    opener, owner, active = aligned[start - 1]
+    if (owner is None or not closes_sentence(aligned[start - 2][0].text)
+            or not UNFINISHED_CONNECTOR.fullmatch(opener.text.strip())):
+        return False
+    last = aligned[stop - 1][0]
+    following, following_owner, _ = aligned[stop]
+    if (not last.text.rstrip().endswith("?") or following.start - last.end > 0.45
+            or following_owner != owner or aligned[start][0].start - opener.end > 0.12):
+        return False
+    question = re.findall(r"\w+", (opener.text + " " + aligned[start][0].text).casefold())
+    answer = re.findall(r"\w+", (following.text + " " + aligned[stop + 1][0].text).casefold())
+    if len(question) < 2 or question[:2] != answer[:2]:
+        return False
+    # The preceding speaker can own the answer while the repeated question overlaps their voice.
+    aligned[start - 1] = (opener, None, active)
+    return True
+
+
 def fill_short_speaker_gaps(aligned: list[AlignedWord]) -> None:
     """Recover unlabelled fragments inside a phrase without guessing across a change of voice."""
     max_word_gap = 0.22
@@ -155,6 +176,8 @@ def fill_short_speaker_gaps(aligned: list[AlignedWord]) -> None:
             stop += 1
         duration = last.end - first.start
         if stop - start > 3 or duration > 1.2:
+            continue
+        if keep_echoed_question_together(aligned, start, stop):
             continue
 
         left = right = None

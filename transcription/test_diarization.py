@@ -59,6 +59,15 @@ class SpeakerBoundaryTests(unittest.TestCase):
         self.assertEqual([(turn["speakerId"], turn["text"]) for turn in turns],
                          [("0", "Получили по электронной почте?")])
 
+    def test_an_overlapping_question_echoed_by_the_answer_stays_whole_and_separate(self):
+        words = [Word(0.22, 1.0, " Пришло извещение."), Word(1.0, 1.18, " По"),
+                 Word(1.18, 1.5, " почте"), Word(1.5, 1.88, " получили?"),
+                 Word(2.02, 2.19, " По"), Word(2.19, 2.40, " почте"), Word(2.40, 2.7, " получил.")]
+        voices = [Voice(0, 3.0, 0), Voice(1.15, 1.92, 1)]
+        turns = dialogue(words, voices)
+        self.assertEqual([(turn.get("speakerId"), turn["text"]) for turn in turns],
+                         [("0", "Пришло извещение."), (None, "По почте получили?"), ("0", "По почте получил.")])
+
     def test_punctuation_stays_with_text_without_creating_an_unknown_speaker(self):
         turns = [
             {"text": "Подтверждаете?", "speakerId": "0"},
