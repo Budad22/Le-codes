@@ -1,0 +1,16 @@
+{
+  "name": "Show the writing pencil during recognition and clear it on cancel",
+  "fixtures": {
+    "contest-asr.server.ts#queueRecognition": { "json": { "ok": true, "result": 1 } },
+    "contest-asr.server.ts#recognitionResult": { "json": { "ok": true, "result": { "state": "pending" } } },
+    "contest-asr.server.ts#releaseRecognition": { "json": { "ok": true } }
+  },
+  "steps": [
+    { "tap": "new-meeting" },
+    { "tap": "open-audio-input", "expect": { "notNode": "writing-note" } },
+    { "pick": "../fixtures/audio/witness-motion.mp3", "tap": "import-audio",
+      "expect": { "text": "Распознаём запись…", "node": "writing-note" } },
+    { "tap": "cancel-audio-input", "expect": { "node": "import-audio", "notNode": "writing-note" } },
+    { "expect": { "notText": "Распознаём запись…" } }
+  ]
+}

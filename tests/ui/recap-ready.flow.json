@@ -15,6 +15,7 @@
     { "tap": "open-review", "expect": { "node": "retry-hearing-recap" } },
     { "offline": false },
     { "tap": "retry-hearing-recap", "expect": { "text": "Передачу документов назначили на пятницу.", "notNode": "find-hearing-disagreements", "notText": "Готовим краткий пересказ" } },
+    { "expect": { "notNode": "writing-note" } },
     { "tap": "screen-back" },
     { "offline": true },
     { "tap": "open-review", "expect": { "text": "Передачу документов назначили на пятницу.", "notText": "Найти несовпадения", "notNode": "retry-hearing-recap" } }

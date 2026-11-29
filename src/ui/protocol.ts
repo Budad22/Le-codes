@@ -9,6 +9,7 @@ import { modelRecapVersion, reviewWithModel } from "../meeting/recap"
 import { isAnsweredSuggestion } from "../meeting/later-answer"
 import type { ModelReview } from "../meeting/recap"
 import { questionCard, smallButton, timeline } from "./dialogue"
+import { writingStatus } from "./writing-status"
 import { caption, frame, heading, ink, page, readingText, sectionTitle } from "./notebook"
 
 type ProtocolData = {
@@ -168,13 +169,13 @@ export function protocolScreen(
         openNextAudio()
       }).style({ alignSelf: "flex-start" }).named("transcribe-next-audio") : null,
     ).style({ gap: 10, $landscape: { flexDirection: "row", flexWrap: "wrap", alignItems: "center" } }),
-    UIColumn(() => {
-      if (analysisStatus.value) return [caption(analysisStatus.value)]
-      return checking.value && displayedRecap.value ? [caption("Ищем несовпадения…")] : []
-    }),
-    UIColumn(() => {
+    UIColumn(() => analysisStatus.value ? [caption(analysisStatus.value)] : []),
+    UIColumn(writingStatus(() => {
+      if (!displayedRecap.value && read().messages.length) return "Готовим краткий пересказ и ищем несовпадения…"
+      return checking.value && !analysisStatus.value ? "Ищем несовпадения…" : ""
+    }), UIColumn(() => {
       const review = displayedRecap.value
-      if (!review) return [caption(read().messages.length ? "Готовим краткий пересказ и ищем несовпадения…" : "Сначала добавьте реплики.")]
+      if (!review) return read().messages.length ? [] : [caption("Сначала добавьте реплики.")]
       const points = review.summaryPoints
       if (!points?.length) return review.summary.split(/\n+/u).filter(Boolean).map(line => readingText(line))
       return points.map((point, index) => UIColumn(
@@ -184,7 +185,7 @@ export function protocolScreen(
           .style({ minHeight: 48, gap: 8, py: 5, alignItems: "center", $pressed: { opacity: 0.72 } })
           .onClick(() => openSources(read, point)).named("protocol-summary-source-" + index),
       ).style({ gap: 4 }))
-    }).style({
+    }).style({ gap: 13 })).style({
       p: 15, gap: 13, borderRadius: 12, bgColor: ink.surface, border: "1px solid " + ink.border,
       $landscape: { py: 8, gap: 6 },
     }).named("hearing-summary"),

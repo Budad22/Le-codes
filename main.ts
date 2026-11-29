@@ -8,6 +8,7 @@ import type { Message, Question, Speaker } from "./src/meeting/dialogue"
 import type { Analysis, MeetingProcessing } from "./src/contracts/meeting-engine"
 import type { Entry } from "./src/meeting/history"
 import { audioInput } from "./src/ui/audio-input"
+import { writingStatus } from "./src/ui/writing-status"
 import { openHearingServerSettings } from "./src/ui/analysis-settings"
 import { transcriptDraft } from "./src/ui/transcript-draft"
 import { meetingTabs, messageSelection, openAnswer, openMessageEditor, smallButton, speakerName, timeline } from "./src/ui/dialogue"
@@ -321,8 +322,9 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
     ).style({ $landscape: { flexDirection: "row", flexWrap: "wrap", px: 12, py: 5, gap: 8 } }),
     selection.toolbar,
     tabs.pager,
+    writingStatus(() => feedback.value ? "" : audio.progressLabel()).style({ px: 16 }),
     UIColumn(() => {
-      const status = feedback.value || audio.liveStatus()
+      const status = feedback.value || (!audio.progressLabel() && audio.liveStatus())
       return status ? [caption(status)] : []
     }).style({ px: 16 }),
     UIColumn(() => saveFailed.value ? [

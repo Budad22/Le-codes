@@ -4,6 +4,7 @@ import {
 import type { TranscriptionConnection } from "../meeting/transcription"
 import { action, caption, heading, ink, page, sectionTitle } from "./notebook"
 import { smallButton } from "./dialogue"
+import { writingStatus } from "./writing-status"
 
 export function openTranscriptionSettings(
   current: TranscriptionConnection | null, update: (value: TranscriptionConnection | null) => void,
@@ -35,7 +36,7 @@ type Settings = {
 export function openServerSettings(options: Settings) {
   const { current, prefix, about } = options
   const error = signal("")
-  const saving = signal(false)
+  const saving = signal("")
   const showAbout = signal(false)
   let closed = false
   const style = { height: 48, px: 12, fontSize: 16, bgColor: ink.surface, borderRadius: 12,
@@ -49,7 +50,7 @@ export function openServerSettings(options: Settings) {
   }
   async function save(disconnect = false) {
     if (saving.value) return
-    saving.value = true
+    saving.value = disconnect ? "Отключаем сервер…" : "Проверяем подключение…"
     error.value = ""
     try {
       const address = origin.value.trim().replace(/\/+$/u, "")
@@ -62,7 +63,7 @@ export function openServerSettings(options: Settings) {
       if (!closed) back()
     } catch (cause) {
       if (!closed) error.value = cause instanceof Error ? cause.message : "Не удалось подключиться."
-    } finally { saving.value = false }
+    } finally { saving.value = "" }
   }
   Router.push(page([
     heading(options.title),
@@ -79,8 +80,10 @@ export function openServerSettings(options: Settings) {
     UIColumn(sectionTitle("Адрес"), origin).style({ gap: 6 }),
     UIColumn(sectionTitle("Ключ"), token).style({ gap: 6 }),
     UIColumn(() => error.value ? [caption(error.value).style({ color: ink.danger })] : []),
-    action(() => saving.value ? "Проверяем подключение…" : current ? "Проверить и сохранить" : "Подключить",
-      () => { void save() }).named("connect-" + prefix),
-    current ? smallButton("Отключить", () => { void save(true) }).named("disconnect-" + prefix) : null,
+    writingStatus(() => saving.value),
+    action(current ? "Проверить и сохранить" : "Подключить", () => { void save() })
+      .style({ display: () => saving.value ? "none" : "flex" }).named("connect-" + prefix),
+    current ? smallButton("Отключить", () => { void save(true) })
+      .style({ display: () => saving.value ? "none" : "flex" }).named("disconnect-" + prefix) : null,
   ], back))
 }

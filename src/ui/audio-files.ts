@@ -2,6 +2,7 @@ import { attachAudioFile, audioAccept, audioFileSource, detachAudioFile, listAud
 import type { AttachedAudio } from "../meeting/audio-attachments"
 import { smallButton } from "./dialogue"
 import { action, caption, ink, sectionTitle } from "./notebook"
+import { writingStatus } from "./writing-status"
 
 type ExampleAudio = { name: string; key: string; asset: string }
 type AudioItem = AttachedAudio | ExampleAudio
@@ -24,7 +25,8 @@ export function audioFiles(meetingId: string, legacyName: () => string | undefin
     const recording = readExample()
     return recording ? [recording, ...attachments.value] : attachments.value
   })
-  const busy = signal(false)
+  const operation = signal("")
+  const reading = signal(false)
   const loaded = signal(false)
   const error = signal("")
   const playing = signal("")
@@ -33,6 +35,7 @@ export function audioFiles(meetingId: string, legacyName: () => string | undefin
 
   async function refresh() {
     const version = ++readVersion
+    reading.value = true
     try {
       const items = await listAudioFiles(meetingId)
       if (readVersion === version) {
@@ -41,6 +44,8 @@ export function audioFiles(meetingId: string, legacyName: () => string | undefin
       }
     } catch {
       if (readVersion === version) error.value = "Не удалось открыть список файлов."
+    } finally {
+      if (readVersion === version) reading.value = false
     }
   }
 
@@ -66,14 +71,16 @@ export function audioFiles(meetingId: string, legacyName: () => string | undefin
   }
 
   async function pick() {
-    if (!edits || busy.value) return
-    busy.value = true
+    if (!edits || operation.value) return
+    operation.value = "Открываем выбор файлов…"
     error.value = ""
     try {
       const picked = await openFilePicker({ accept: audioAccept, multiple: true })
+      if (!picked.length) return
+      operation.value = "Прикрепляем файлы…"
       await attach(picked)
     } catch { error.value = "Не удалось прикрепить файлы." }
-    finally { busy.value = false }
+    finally { operation.value = "" }
   }
 
   function stop() {
@@ -101,8 +108,8 @@ export function audioFiles(meetingId: string, legacyName: () => string | undefin
   }
 
   async function detach(attachment: AudioItem) {
-    if (!edits || busy.value) return
-    busy.value = true
+    if (!edits || operation.value) return
+    operation.value = "Открепляем файл…"
     error.value = ""
     if (playing.value === attachment.key) stop()
     try {
@@ -113,10 +120,10 @@ export function audioFiles(meetingId: string, legacyName: () => string | undefin
         await refresh()
       }
     } catch { error.value = "Не удалось открепить файл." }
-    finally { busy.value = false }
+    finally { operation.value = "" }
   }
 
-  const createView = () => UIColumn(
+  const createView = (visible = () => true) => UIColumn(
     edits ? action("Прикрепить файлы", () => { void pick() }).named("attach-audio-files") : null,
     edits ? caption(files.supported ? "Файлы хранятся на устройстве."
       : "Файлы с устройства доступны до закрытия приложения.") : null,
@@ -137,10 +144,11 @@ export function audioFiles(meetingId: string, legacyName: () => string | undefin
         }).style({ alignSelf: "flex-start" }).named("forget-legacy-audio") : null,
       ]
       if (edits || items.value.length || error.value) return []
-      return [caption(loaded.value ? "Аудиофайлов пока нет." : "Загружаем аудиофайлы…")]
+      return loaded.value && !reading.value ? [caption("Аудиофайлов пока нет.")] : []
     }),
+    writingStatus(() => visible() ? operation.value || (reading.value ? "Загружаем аудиофайлы…" : "") : ""),
     UIColumn(() => error.value ? [caption(error.value)] : []),
   ).style({ gap: 9, p: 14, borderRadius: 13, border: "1px solid " + ink.border, bgColor: ink.lavender })
 
-  return { attach, createView, refresh, stop, busy: () => busy.value }
+  return { attach, createView, refresh, stop, busy: () => Boolean(operation.value) }
 }

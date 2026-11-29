@@ -11,6 +11,7 @@ import { openTranscriptionSettings } from "./transcription-settings"
 import { audioFiles } from "./audio-files"
 import type { ExampleAttachment } from "./audio-files"
 import { smallButton } from "./dialogue"
+import { writingStatus } from "./writing-status"
 
 const devSpeechApproved = signal(false)
 const preferServer = signal(false)
@@ -237,10 +238,14 @@ export function audioInput(
     const operation = ++version
     stopPlayback()
     state.value = "busy"
-    status.value = ""
+    status.value = "Открываем выбор файла…"
     try {
       const picked = await openFilePicker({ accept: audioAccept })
-      if (operation !== version || !picked) return
+      if (operation !== version) return
+      if (!picked) {
+        status.value = ""
+        return
+      }
       if (picked.size <= 0) {
         status.value = "Аудиофайл пуст."
         return
@@ -351,6 +356,11 @@ export function audioInput(
     speech?.stop()
   }
 
+  function progressLabel() {
+    if (state.value === "idle" || (state.value === "dictating" && status.value !== "Слушаем…")) return ""
+    return status.value
+  }
+
   const transcriptView = () => UIColumn(
     sectionTitle("Диктофон"),
     engine.mount(),
@@ -382,7 +392,7 @@ export function audioInput(
         ]
         case "starting":
         case "busy":
-        case "finishing": return [demoRow("Отмена", cancel)]
+        case "finishing": return [demoRow("Отмена", cancel).named("cancel-audio-input")]
         case "attaching": return []
         case "idle": return [
           canRecord ? action("Записать", () => { void start() }).named("start-recording") : null,
@@ -396,7 +406,8 @@ export function audioInput(
         ]
       }
     }),
-    UIColumn(() => status.value ? [caption(status.value)] : []),
+    writingStatus(() => tab.value === "transcript" ? progressLabel() : ""),
+    UIColumn(() => status.value && !progressLabel() ? [caption(status.value)] : []),
   ).style({ gap: 8, p: 14, borderRadius: 13, border: "1px solid " + ink.border, bgColor: ink.lavender })
 
   const createView = () => UIColumn(
@@ -407,7 +418,7 @@ export function audioInput(
         .style({ flexGrow: 1 }).named("audio-files-tab"),
     ).style({ gap: 6 }),
     transcriptView().style({ display: () => tab.value === "transcript" ? "flex" : "none" }),
-    attachments.createView().style({ display: () => tab.value === "files" ? "flex" : "none" }),
+    attachments.createView(() => tab.value === "files").style({ display: () => tab.value === "files" ? "flex" : "none" }),
   ).style({ gap: 10 })
 
   return {
@@ -433,5 +444,6 @@ export function audioInput(
       else if (state.value === "idle") void dictate()
     },
     liveStatus: () => status.value,
+    progressLabel,
   }
 }
