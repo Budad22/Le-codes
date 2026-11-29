@@ -51,6 +51,7 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
   const exampleAudioId = signal(initial?.exampleAudioId)
   const saveFailed = signal(false)
   let audioScreen: UIScreen | undefined
+  let appliedAudio = false
 
   function store(draft: Pick<Entry, "messages" | "questions" | "summary" | "summaryPoints" | "summaryVersion" | "analysisOrigin" | "revision"> = {
     messages: messages.value, questions: questions.value, summary, summaryPoints, summaryVersion, revision,
@@ -121,24 +122,31 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
       },
     },
     turns => {
-      const next = [...messages.value, ...dialogueFromAudio(turns).map(item => ({ ...item, id: nextId() }))]
-      if (!saveTranscript(next)) throw new Error("save_failed")
+      if (!appendAudio(dialogueFromAudio(turns))) throw new Error("save_failed")
     }, openTranscriptDraft,
     processing ? (file, active) => processing.transcribeFile(file, active) : undefined)
+
+  function appendAudio(items: readonly Omit<Message, "id">[]) {
+    const next = [...messages.value, ...items.map(item => ({ ...item, id: nextId() }))]
+    return storeTranscript(next, questions.value)
+  }
 
   function openTranscriptDraft() {
     if (closed || Router.current !== audioScreen || !audio.draft().length) return
     Router.replace(transcriptDraft(audio.draft, () => names.value, audio.updateDraft, () => {
-      if (!audio.applyDraft(draft => saveReview([
-        ...messages.value, ...draft.map(item => ({ ...item, id: nextId() })),
-      ], revision + 1))) return false
-      Router.replace(protocolScreen(readProtocol, answer, saveModelRecap, saveQuestions, () => openAudio(true)))
+      if (!audio.applyDraft(appendAudio)) return false
+      appliedAudio = true
+      Router.pop()
+      setTimeout(chat.scrollToEnd, 0)
       return true
     }, () => openAudio(true)))
   }
 
   function saveTranscript(next: Message[], nextQuestions = questions.value) {
-    nextQuestions = refreshChatQuestions(next, nextQuestions)
+    return storeTranscript(next, refreshChatQuestions(next, nextQuestions))
+  }
+
+  function storeTranscript(next: Message[], nextQuestions: Question[]) {
     try { store({ messages: next, questions: nextQuestions, summary: "", revision: revision + 1 }) }
     catch { saveFailed.value = true; return false }
     messages.value = next
@@ -214,7 +222,9 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
     if (closed) return
     send()
     if (!messages.value.length) { feedback.value = "Добавьте реплику."; return }
-    if (summary || saveReview(messages.value, revision)) Router.push(protocolScreen(readProtocol, answer, saveModelRecap, saveQuestions))
+    if (summary || saveReview(messages.value, revision)) Router.push(protocolScreen(
+      readProtocol, answer, saveModelRecap, saveQuestions, appliedAudio ? () => openAudio(true) : undefined,
+    ))
   }
 
   function editNames() {

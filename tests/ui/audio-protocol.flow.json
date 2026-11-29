@@ -125,7 +125,8 @@
     { "tap": "message-draft-0", "expect": { "text": "Правка реплики" } },
     { "type": "draft-message-text", "text": "Подрядчик подписал акт в 18:40. По журналу." },
     { "tap": "save-draft-message", "expect": { "text": "По журналу." } },
-    { "tap": "apply-transcript-draft", "expect": { "text": "Краткий протокол" } },
+    { "tap": "apply-transcript-draft", "expect": { "node": "chat-input", "notNode": "protocol-title" } },
+    { "tap": "open-review", "expect": { "text": "Краткий протокол" } },
     { "expect": { "text": "СудПом" } },
     { "expect": { "text": "В записи указаны 18:40 и 18:50.", "notText": "По журналу." } },
     { "expect": { "text": "Данные привели по журналу." } },
@@ -170,11 +171,8 @@
     { "tap": "message-draft-3", "expect": { "text": "Правка реплики" } },
     { "type": "draft-message-text", "text": "Из второй записи уточнили дату." },
     { "tap": "save-draft-message", "expect": { "text": "Из второй записи уточнили дату." } },
-    { "tap": "apply-transcript-draft", "expect": { "text": "Краткий протокол" } },
-    {
-      "tap": "screen-back",
-      "expect": { "text": "Из второй записи уточнили дату." }
-    },
+    { "tap": "apply-transcript-draft", "expect": { "node": "chat-input", "notNode": "protocol-title" } },
+    { "expect": { "text": "Из второй записи уточнили дату." } },
     { "scroll": "dialogue", "by": -1600, "expect": { "text": "По журналу." } },
     {
       "tap": "screen-back"
