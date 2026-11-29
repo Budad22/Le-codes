@@ -280,7 +280,8 @@ function showEntry(entry: Entry, edit: EditMeeting, startAt?: Question) {
     }))
   }
 
-  const toolbarButton = { flexGrow: 1, flexShrink: 0, px: 4 } as const
+  const toolbarButton = { flexGrow: 1, flexShrink: 0, px: 4,
+    $pressed: { bgColor: ink.selection, opacity: 0.65, duration: 110 } } as const
   return frame(UIColumn(
     UIColumn(
       UIRow(
@@ -329,7 +330,7 @@ function showEntry(entry: Entry, edit: EditMeeting, startAt?: Question) {
     UIRow(
       writable ? smallButton("Править", () => edit(current.value), undefined, fontSize)
         .style(toolbarButton).named("edit-transcript") : null,
-      smallButton("Протокол", openProtocol, () => true, fontSize)
+      smallButton("Протокол", openProtocol, undefined, fontSize)
         .style(toolbarButton).named("saved-protocol"),
       writable ? smallButton("Ещё", () => { more.value = !more.value }, () => more.value, fontSize)
         .style(toolbarButton).named("saved-meeting-more") : null,
