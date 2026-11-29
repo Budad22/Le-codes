@@ -78,8 +78,8 @@ test("a blocked plan with an unconfirmed alternative receives a separately groun
   const report = await reviewDialogue(turns, async (messages, schema) => {
     if (!schema) return output(summary, [1, 2])
     assert.deepEqual(schema.required, ["questions"])
-    assert.deepEqual(JSON.parse(messages[1].content).turns, turns)
-    return JSON.stringify({ questions: [question, { text: "Что ещё решили?", turnIds: [99] }] })
+    assert.deepEqual(JSON.parse(messages[1].content), { focus: [2], turns })
+    return JSON.stringify({ questions: [{ text: "Что ещё решили?", turnIds: [1] }, question] })
   })
   assert.deepEqual(report.summaryPoints, [{ text: summary, turnIds: [1, 2] }])
   assert.deepEqual(report.questions, [question])
