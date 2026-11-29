@@ -1,0 +1,23 @@
+{
+  "name": "Delete a reply from its menu and stay in the hearing",
+  "steps": [
+    { "tap": "new-meeting" },
+    { "type": "chat-input", "text": "Эту реплику сохраним." },
+    { "tap": "send-message" },
+    { "type": "chat-input", "text": "Эту реплику удалим." },
+    { "tap": "send-message" },
+    { "tap": "Эту реплику удалим.", "expect": { "node": "delete-message-action" } },
+    { "tap": "delete-message-action", "expect": { "text": "Удалить реплику?" } },
+    { "tap": "cancel-delete-messages", "expect": { "text": "Эту реплику удалим.", "node": "chat-input" } },
+    { "tap": "Эту реплику удалим." },
+    { "tap": "delete-message-action" },
+    { "tap": "confirm-delete-messages",
+      "expect": { "text": "Эту реплику сохраним.", "notText": "Эту реплику удалим.", "node": "chat-input" } },
+    { "tap": "screen-back" },
+    { "tap": "unfiled-folder" },
+    { "tap": "folder-entry", "expect": { "text": "Эту реплику сохраним.", "notText": "Эту реплику удалим." } },
+    { "tap": "Эту реплику сохраним." },
+    { "tap": "delete-message-action" },
+    { "tap": "confirm-delete-messages", "expect": { "node": "saved-protocol", "notText": "Эту реплику сохраним." } }
+  ]
+}

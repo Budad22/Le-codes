@@ -1,0 +1,25 @@
+{
+  "name": "Attach and detach audio without creating a transcription",
+  "steps": [
+    { "tap": "new-meeting" },
+    { "tap": "open-audio-input", "expect": { "text": "Расшифровки", "notText": "Снова выберите" } },
+    { "expect": { "node": "screen-back", "notText": "К диалогу" } },
+    { "tap": "audio-files-tab", "expect": { "text": "Прикрепить файлы", "notText": "Диктофон" } },
+    { "tap": "attach-audio-files", "pick": ["../fixtures/audio/document-review.mp3", "../fixtures/audio/witness-motion.mp3"],
+      "expect": { "text": "document-review.mp3", "notText": "Распознаём запись" } },
+    { "expect": { "text": "witness-motion.mp3" } },
+    { "tap": "audio-transcriptions-tab", "expect": { "text": "Выбрать аудиофайл", "notText": "document-review.mp3" } },
+    { "tap": "screen-back" },
+    { "tap": "screen-back" },
+    { "tap": "unfiled-folder" },
+    { "tap": "folder-entry", "expect": { "text": "Аудиофайлы" } },
+    { "tap": "saved-audio", "expect": { "text": "document-review.mp3", "notNode": "attach-audio-files" } },
+    { "expect": { "text": "witness-motion.mp3", "notNode": "audio-transcriptions-tab" } },
+    { "expect": { "node": "play-attached-0", "notNode": "detach-audio-0" } },
+    { "tap": "screen-back", "expect": { "node": "edit-transcript", "notNode": "chat-input" } },
+    { "tap": "edit-transcript" },
+    { "tap": "open-audio-input", "expect": { "text": "Диктофон" } },
+    { "tap": "audio-files-tab", "expect": { "text": "document-review.mp3" } },
+    { "tap": "detach-audio-0", "expect": { "text": "witness-motion.mp3", "notText": "document-review.mp3" } }
+  ]
+}

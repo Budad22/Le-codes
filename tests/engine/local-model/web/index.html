@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#181f2e">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; media-src 'self' blob:; style-src 'self'; connect-src 'self' https: http://127.0.0.1:*; base-uri 'none'; form-action 'none'">
+  <title>СудПом</title>
+</head>
+<body>
+  <header class="site-header">
+    <a class="wordmark" href="./">Ход<span> заседания</span></a>
+    <div class="header-actions">
+      <button id="archive-button" class="quiet" type="button">Заседания</button>
+      <button id="new-hearing" class="header-new" type="button">Новое заседание</button>
+    </div>
+  </header>
+  <main>
+    <div class="heading">
+      <div>
+        <h1 id="heading-title">Новое заседание</h1>
+        <label class="label" for="case-title">Название или номер дела</label>
+        <input id="case-title" maxlength="120" autocomplete="off" placeholder="Например, дело № 12">
+      </div>
+      <button id="export" class="secondary" type="button" disabled>Скачать разбор</button>
+    </div>
+
+    <section class="capture" aria-label="Запись заседания">
+      <div class="capture-main">
+        <div class="capture-heading"><h2>Запись заседания</h2><span id="recording-indicator" hidden>● Идёт запись</span></div>
+        <p class="muted">Звук распознаётся на устройстве.</p>
+        <div class="button-row">
+          <button id="record" class="primary" type="button">Записать</button>
+          <label class="secondary file-button" for="audio-file">Импорт аудио<input id="audio-file" type="file" accept="audio/*,.wav,.mp3,.m4a,.ogg,.opus,.webm,.aac,.flac"></label>
+          <button id="retry-audio" class="quiet" type="button" hidden>Расшифровать запись</button>
+          <button id="deliver-audio" class="secondary" type="button" hidden>Открыть расшифровку</button>
+          <button id="cancel-audio" class="quiet" type="button" hidden>Отмена</button>
+        </div>
+        <p id="audio-status" class="status" role="status"></p>
+      </div>
+      <div class="capture-side">
+        <audio id="playback" controls preload="metadata" hidden></audio>
+        <button id="detach" class="quiet" type="button" hidden>Открепить аудио</button>
+        <button id="keep-offline" class="quiet" type="button">Сохранить модель для работы без сети</button>
+        <p id="offline-status" class="status" role="status"></p>
+      </div>
+    </section>
+
+    <div class="workspace">
+      <section class="panel" aria-labelledby="transcript-title">
+        <div class="panel-header">
+          <div><h2 id="transcript-title">Расшифровка</h2><p id="turn-count" class="muted"></p></div>
+          <button id="add-turn" class="quiet" type="button">Добавить реплику</button>
+        </div>
+        <div id="empty">
+          <p>Запиши заседание, выбери аудиофайл или добавь реплику вручную.</p>
+          <button id="demo" class="secondary" type="button">Открыть учебный пример</button>
+        </div>
+        <ol id="turns" class="turn-list"></ol>
+      </section>
+      <section class="panel" aria-labelledby="review-title">
+        <div class="panel-header"><div><h2 id="review-title">Разбор заседания</h2><p class="muted">Цитаты можно открыть в расшифровке.</p></div></div>
+        <div class="review-actions">
+          <button id="summarize" class="primary" type="button" disabled>Краткое изложение</button>
+          <button id="analyze" class="secondary" type="button" hidden>Разобрать с моделью</button>
+          <button id="add-question" class="quiet" type="button" disabled>Добавить вопрос</button>
+        </div>
+        <p id="review-status" class="status" role="status"></p>
+        <section aria-labelledby="summary-title">
+          <h3 id="summary-title">Изложение</h3>
+          <div id="summary"></div>
+        </section>
+        <section aria-labelledby="questions-title">
+          <h3 id="questions-title">Вопросы</h3>
+          <div class="filters" role="group" aria-label="Статус вопросов">
+            <button id="filter-open" type="button" aria-pressed="true">Уточнить</button>
+            <button id="filter-closed" type="button" aria-pressed="false">Решено</button>
+          </div>
+          <div id="questions"></div>
+        </section>
+      </section>
+    </div>
+    <p id="save-status" class="status" role="status"></p>
+    <footer>Черновик для сверки по исходной записи.</footer>
+  </main>
+
+  <dialog id="edit-dialog">
+    <form method="dialog" id="edit-form">
+      <h2>Реплика</h2>
+      <label>Говорящий<input id="edit-speaker" maxlength="120" required autocomplete="off"></label>
+      <label>Подтверждённая роль<select id="edit-role"></select></label>
+      <label>Текст<textarea id="edit-text" rows="5" maxlength="8000" required></textarea></label>
+      <div class="button-row"><button class="primary" value="save">Сохранить</button><button class="quiet" value="cancel" formnovalidate>Отмена</button></div>
+    </form>
+  </dialog>
+  <dialog id="question-dialog">
+    <form method="dialog" id="question-form">
+      <h2>Вопрос по двум репликам</h2>
+      <label>Первая реплика<select id="first-source" required></select></label>
+      <label>Вторая реплика<select id="second-source" required></select></label>
+      <label>Что уточнить?<textarea id="question-text" maxlength="650" rows="3" required></textarea></label>
+      <p id="question-error" class="status" role="status"></p>
+      <div class="button-row"><button class="primary" value="save">Добавить</button><button class="quiet" value="cancel" formnovalidate>Отмена</button></div>
+    </form>
+  </dialog>
+  <dialog id="archive-dialog">
+    <div class="dialog-heading"><h2>Заседания</h2><form method="dialog"><button class="quiet">Закрыть</button></form></div>
+    <div id="archive-list"></div>
+  </dialog>
+  <dialog id="access-dialog">
+    <form method="dialog" id="access-form">
+      <h2>Подключиться к анализу</h2>
+      <p>Сервис получит текст с условными метками говорящих. Аудио и таймкоды останутся на устройстве.</p>
+      <label>Ключ доступа<input id="access-key" type="password" autocomplete="off" required></label>
+      <div class="button-row"><button class="primary" value="save">Отправить текст</button><button class="quiet" value="cancel" formnovalidate>Отмена</button></div>
+    </form>
+  </dialog>
+  <script type="module" src="/hearing-app.mjs"></script>
+</body>
+</html>

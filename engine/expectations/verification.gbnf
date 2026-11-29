@@ -1,0 +1,5 @@
+root ::= "{" ws "\"checks\"" ws ":" ws "[" ws check (ws "," ws check)* ws "]" ws "}" ws
+check ::= "{" ws "\"id\"" ws ":" ws [1-9] [0-9]* ws "," ws "\"reason\"" ws ":" ws string ws "," ws "\"keep\"" ws ":" ws ("true" | "false") ws "}"
+string ::= "\"" char+ "\""
+char ::= [^"\\\x00-\x1F] | "\\" (["\\/bfnrt] | "u" [0-9a-fA-F]{4})
+ws ::= [ \t\n\r]*

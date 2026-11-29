@@ -1,0 +1,180 @@
+{
+  "name": "Open the saved protocol, connect a hearing server and link its findings",
+  "width": 320,
+  "fixtures": {
+    "https://100.91.51.27:8444/v1/hearing/analysis": {
+      "status": 200,
+      "json": {
+        "summary": [],
+        "disagreements": [
+          {
+            "turnIds": [
+              1,
+              2
+            ],
+            "askTurnIds": [
+              1
+            ],
+            "question": "Был ли акт передан представителю?"
+          },
+          {
+            "turnIds": [
+              2,
+              1
+            ],
+            "askTurnIds": [
+              2
+            ],
+            "question": "Был ли акт передан представителю?"
+          },
+          {
+            "turnIds": [
+              1,
+              99
+            ],
+            "askTurnIds": [
+              1
+            ],
+            "question": "Эта ссылка недоступна?"
+          }
+        ]
+      }
+    }
+  },
+  "steps": [
+    {
+      "tap": "new-meeting"
+    },
+    { "tap": "meeting-options", "expect": { "notText": "Запуск серверов" } },
+    { "tap": "hearing-server-settings", "expect": { "text": "Что это такое?" } },
+    { "tap": "analysis-about", "expect": { "text": "разные даты одного события", "notText": "tailscale serve" } },
+    { "tap": "screen-back" },
+    { "tap": "screen-back" },
+    {
+      "type": "chat-input",
+      "text": "Акт передали представителю."
+    },
+    {
+      "tap": "send-message"
+    },
+    {
+      "tap": "speaker-1"
+    },
+    {
+      "type": "chat-input",
+      "text": "Акт всё ещё в архиве."
+    },
+    {
+      "tap": "send-message"
+    },
+    {
+      "tap": "screen-back"
+    },
+    {
+      "tap": "unfiled-folder"
+    },
+    {
+      "tap": "folder-entry"
+    },
+    {
+      "tap": "saved-meeting-more",
+      "expect": { "notText": "Запуск серверов" }
+    },
+    {
+      "tap": "saved-hearing-server-settings",
+      "expect": {
+        "text": "Сервер разбора"
+      }
+    },
+    {
+      "type": "analysis-origin",
+      "text": "https://100.91.51.27:8444/"
+    },
+    { "tap": "analysis-about", "expect": { "text": "разные даты одного события" } },
+    { "tap": "analysis-about", "expect": { "text": "Что это такое?", "notText": "разные даты одного события" } },
+    {
+      "type": "analysis-token",
+      "text": "tokentesttokentesttokentesttokentest"
+    },
+    {
+      "tap": "connect-analysis",
+      "expect": {
+        "node": "saved-protocol"
+      }
+    },
+    {
+      "tap": "saved-protocol",
+      "expect": {
+        "text": "Краткий протокол"
+      }
+    },
+    {
+      "tap": "find-hearing-disagreements",
+      "expect": {
+        "text": "Добавлено вопросов: 1",
+        "notText": "Эта ссылка недоступна?"
+      }
+    },
+    {
+      "expect": {
+        "text": "Был ли акт передан представителю?"
+      }
+    },
+    {
+      "tap": "protocol-question-source",
+      "expect": {
+        "text": "Акт передали представителю."
+      }
+    },
+    {
+      "tap": "source-turn-2",
+      "expect": {
+        "text": "Акт всё ещё в архиве."
+      }
+    },
+    {
+      "tap": "screen-back",
+      "expect": {
+        "text": "Краткий протокол"
+      }
+    },
+    {
+      "tap": "find-hearing-disagreements",
+      "expect": {
+        "text": "Новых несовпадений нет."
+      }
+    },
+    {
+      "tap": "screen-back"
+    },
+    {
+      "tap": "saved-protocol",
+      "expect": {
+        "text": "Был ли акт передан представителю?"
+      }
+    },
+    {
+      "tap": "screen-back"
+    },
+    {
+      "tap": "saved-meeting-more"
+    },
+    {
+      "tap": "saved-hearing-server-settings"
+    },
+    {
+      "tap": "disconnect-analysis",
+      "expect": {
+        "node": "saved-protocol"
+      }
+    },
+    {
+      "tap": "saved-protocol",
+      "expect": {
+        "text": "Был ли акт передан представителю?",
+        "node": "find-hearing-disagreements"
+      }
+    },
+    { "tap": "find-hearing-disagreements", "expect": { "text": "Новых несовпадений нет." } }
+  ]
+}

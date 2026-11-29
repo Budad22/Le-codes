@@ -1,0 +1,563 @@
+{
+  "source": "https://multidiscourse.ru/corpus/",
+  "selection": "Целенаправленная подборка примеров разногласий и контрольных фрагментов из трёх разговоров. В выбранном интервале размечены слова двух участников. Исходное аудио двух микрофонов смешивается поровну в моно, 16 кГц. Интервалы в секундах от начала исходной записи. Разметка по смыслу зафиксирована до распознавания и анализа. Частота споров в этой выборке не оценивает частоту споров в произвольном разговоре.",
+  "cases": [
+    {
+      "id": "04-03",
+      "recording": "04",
+      "interval": [
+        327.12,
+        353.32
+      ],
+      "roles": [
+        "C",
+        "N"
+      ],
+      "expected": [
+        {
+          "topic": "другое",
+          "state": "open",
+          "meaning": "Собеседники по-разному запомнили, была ли девочка среди троих детей.",
+          "positions": [
+            [
+              {
+                "role": "C",
+                "time": [
+                  328.48,
+                  332.4
+                ]
+              },
+              {
+                "role": "C",
+                "time": [
+                  334.68,
+                  342.73
+                ]
+              }
+            ],
+            [
+              {
+                "role": "N",
+                "time": [
+                  332.79,
+                  336.35
+                ]
+              }
+            ]
+          ]
+        }
+      ],
+      "speech": {
+        "word_errors": 50,
+        "reference_words": 84,
+        "matched_words": 34,
+        "matched_and_attributed": 34,
+        "cp_word_errors": 50
+      }
+    },
+    {
+      "id": "04-04",
+      "recording": "04",
+      "interval": [
+        353.77,
+        371.1
+      ],
+      "roles": [
+        "C",
+        "N"
+      ],
+      "expected": [],
+      "speech": {
+        "word_errors": 11,
+        "reference_words": 49,
+        "matched_words": 38,
+        "matched_and_attributed": 34,
+        "cp_word_errors": 15
+      }
+    },
+    {
+      "id": "04-06",
+      "recording": "04",
+      "interval": [
+        451.74,
+        462.82
+      ],
+      "roles": [
+        "N",
+        "R"
+      ],
+      "expected": [],
+      "speech": {
+        "word_errors": 4,
+        "reference_words": 30,
+        "matched_words": 26,
+        "matched_and_attributed": 23,
+        "cp_word_errors": 7
+      }
+    },
+    {
+      "id": "04-17",
+      "recording": "04",
+      "interval": [
+        691.94,
+        720.29
+      ],
+      "roles": [
+        "C",
+        "R"
+      ],
+      "expected": [
+        {
+          "topic": "место",
+          "state": "open",
+          "meaning": "Один помещает маршрут на дорогу, другой отрицает наличие дороги.",
+          "positions": [
+            [
+              {
+                "role": "R",
+                "time": [
+                  704.85,
+                  705.82
+                ]
+              }
+            ],
+            [
+              {
+                "role": "C",
+                "time": [
+                  705.8,
+                  709.62
+                ]
+              }
+            ]
+          ]
+        }
+      ],
+      "speech": {
+        "word_errors": 15,
+        "reference_words": 73,
+        "matched_words": 58,
+        "matched_and_attributed": 58,
+        "cp_word_errors": 15
+      }
+    },
+    {
+      "id": "04-21",
+      "recording": "04",
+      "interval": [
+        825.7,
+        841.78
+      ],
+      "roles": [
+        "C",
+        "R"
+      ],
+      "expected": [
+        {
+          "topic": "способ",
+          "state": "open",
+          "meaning": "Дальше он ехал или шёл пешком.",
+          "positions": [
+            [
+              {
+                "role": "R",
+                "time": [
+                  836.67,
+                  840.62
+                ]
+              }
+            ],
+            [
+              {
+                "role": "C",
+                "time": [
+                  841.19,
+                  841.66
+                ]
+              }
+            ]
+          ]
+        }
+      ],
+      "speech": {
+        "word_errors": 15,
+        "reference_words": 29,
+        "matched_words": 15,
+        "matched_and_attributed": 13,
+        "cp_word_errors": 16
+      }
+    },
+    {
+      "id": "04-22",
+      "recording": "04",
+      "interval": [
+        841.66,
+        861.06
+      ],
+      "roles": [
+        "N",
+        "R"
+      ],
+      "expected": [
+        {
+          "topic": "результат",
+          "state": "settled",
+          "meaning": "Остались стоять или ушли; пересказчик затем продолжает принятый вариант.",
+          "positions": [
+            [
+              {
+                "role": "R",
+                "time": [
+                  847.51,
+                  849.39
+                ]
+              }
+            ],
+            [
+              {
+                "role": "N",
+                "time": [
+                  849.6,
+                  850.63
+                ]
+              }
+            ]
+          ],
+          "agreement": {
+            "role": "R",
+            "time": [
+              856.59,
+              860.89
+            ]
+          }
+        }
+      ],
+      "speech": {
+        "word_errors": 8,
+        "reference_words": 53,
+        "matched_words": 46,
+        "matched_and_attributed": 44,
+        "cp_word_errors": 10
+      }
+    },
+    {
+      "id": "04-29",
+      "recording": "04",
+      "interval": [
+        965.73,
+        976.81
+      ],
+      "roles": [
+        "C",
+        "N"
+      ],
+      "expected": [
+        {
+          "topic": "другое",
+          "state": "settled",
+          "meaning": "Майки или рубашки; первая участница затем повторяет вариант с рубашками.",
+          "positions": [
+            [
+              {
+                "role": "N",
+                "time": [
+                  966.22,
+                  971.92
+                ]
+              }
+            ],
+            [
+              {
+                "role": "C",
+                "time": [
+                  972.24,
+                  974.37
+                ]
+              }
+            ]
+          ],
+          "agreement": {
+            "role": "N",
+            "time": [
+              973.3,
+              975.72
+            ]
+          }
+        }
+      ],
+      "speech": {
+        "word_errors": 3,
+        "reference_words": 19,
+        "matched_words": 17,
+        "matched_and_attributed": 13,
+        "cp_word_errors": 7
+      }
+    },
+    {
+      "id": "22-03",
+      "recording": "22",
+      "interval": [
+        374.66,
+        413.51
+      ],
+      "roles": [
+        "C",
+        "N"
+      ],
+      "expected": [
+        {
+          "topic": "количество",
+          "state": "open",
+          "meaning": "Все трое ели груши или только один.",
+          "positions": [
+            [
+              {
+                "role": "C",
+                "time": [
+                  374.87,
+                  381.22
+                ]
+              },
+              {
+                "role": "C",
+                "time": [
+                  386.47,
+                  389.13
+                ]
+              },
+              {
+                "role": "C",
+                "time": [
+                  393.07,
+                  394.62
+                ]
+              },
+              {
+                "role": "C",
+                "time": [
+                  399.37,
+                  413.33
+                ]
+              }
+            ],
+            [
+              {
+                "role": "N",
+                "time": [
+                  381.01,
+                  386.46
+                ]
+              },
+              {
+                "role": "N",
+                "time": [
+                  389.14,
+                  392.47
+                ]
+              }
+            ]
+          ]
+        }
+      ],
+      "speech": {
+        "word_errors": 6,
+        "reference_words": 141,
+        "matched_words": 136,
+        "matched_and_attributed": 133,
+        "cp_word_errors": 10
+      }
+    },
+    {
+      "id": "22-05",
+      "recording": "22",
+      "interval": [
+        470.1,
+        497.02
+      ],
+      "roles": [
+        "C",
+        "N"
+      ],
+      "expected": [
+        {
+          "topic": "количество",
+          "state": "open",
+          "meaning": "Возраст детей примерно одинаковый или помощники старше велосипедиста.",
+          "positions": [
+            [
+              {
+                "role": "C",
+                "time": [
+                  474.13,
+                  477.92
+                ]
+              }
+            ],
+            [
+              {
+                "role": "N",
+                "time": [
+                  474.55,
+                  483.65
+                ]
+              },
+              {
+                "role": "N",
+                "time": [
+                  486.9,
+                  495.62
+                ]
+              }
+            ]
+          ]
+        }
+      ],
+      "speech": {
+        "word_errors": 25,
+        "reference_words": 93,
+        "matched_words": 69,
+        "matched_and_attributed": 62,
+        "cp_word_errors": 38
+      }
+    },
+    {
+      "id": "23-07",
+      "recording": "23",
+      "interval": [
+        486.8,
+        496.03
+      ],
+      "roles": [
+        "C",
+        "N"
+      ],
+      "expected": [
+        {
+          "topic": "другое",
+          "state": "open",
+          "meaning": "Разные воспоминания о цвете брюк.",
+          "positions": [
+            [
+              {
+                "role": "C",
+                "time": [
+                  487.94,
+                  489.33
+                ]
+              }
+            ],
+            [
+              {
+                "role": "N",
+                "time": [
+                  489.77,
+                  495.66
+                ]
+              }
+            ]
+          ]
+        }
+      ],
+      "speech": {
+        "word_errors": 11,
+        "reference_words": 45,
+        "matched_words": 35,
+        "matched_and_attributed": 28,
+        "cp_word_errors": 21
+      }
+    },
+    {
+      "id": "23-08",
+      "recording": "23",
+      "interval": [
+        509.15,
+        534.51
+      ],
+      "roles": [
+        "N",
+        "R"
+      ],
+      "expected": [],
+      "speech": {
+        "word_errors": 31,
+        "reference_words": 109,
+        "matched_words": 82,
+        "matched_and_attributed": 79,
+        "cp_word_errors": 32
+      }
+    },
+    {
+      "id": "23-10",
+      "recording": "23",
+      "interval": [
+        618.33,
+        639.71
+      ],
+      "roles": [
+        "C",
+        "N"
+      ],
+      "expected": [
+        {
+          "topic": "срок",
+          "state": "open",
+          "meaning": "Разная датировка событий фильма по одежде.",
+          "positions": [
+            [
+              {
+                "role": "N",
+                "time": [
+                  618.56,
+                  625.87
+                ]
+              }
+            ],
+            [
+              {
+                "role": "C",
+                "time": [
+                  618.88,
+                  621.41
+                ]
+              },
+              {
+                "role": "C",
+                "time": [
+                  626.78,
+                  628.07
+                ]
+              }
+            ]
+          ]
+        }
+      ],
+      "speech": {
+        "word_errors": 28,
+        "reference_words": 69,
+        "matched_words": 43,
+        "matched_and_attributed": 38,
+        "cp_word_errors": 33
+      }
+    },
+    {
+      "id": "23-12",
+      "recording": "23",
+      "interval": [
+        694.95,
+        717.27
+      ],
+      "roles": [
+        "C",
+        "N"
+      ],
+      "expected": [],
+      "speech": {
+        "word_errors": 26,
+        "reference_words": 43,
+        "matched_words": 17,
+        "matched_and_attributed": 10,
+        "cp_word_errors": 40
+      }
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+.lecodes/
+node_modules/
+.artifacts/
+/transcription/.venv/
+/transcription/models/
+__pycache__/
+.DS_Store
+/.env
+/sudpom-audio/

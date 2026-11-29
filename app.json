@@ -1,0 +1,9 @@
+{
+  "name": "СудПом",
+  "icon": "assets/brand/protocol.png",
+  "plugins": {
+    "audio-recorder": "*",
+    "speech": "*",
+    "browser": "*"
+  }
+}

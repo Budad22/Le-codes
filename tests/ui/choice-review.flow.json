@@ -1,0 +1,17 @@
+{
+  "name": "Summarize an implicit choice and link the clarification to both replies",
+  "steps": [
+    { "tap": "new-meeting" },
+    { "type": "chat-input", "text": "Хоч упиццы" },
+    { "tap": "send-message" },
+    { "tap": "speaker-1" },
+    { "type": "chat-input", "text": "Хочу роллы" },
+    { "tap": "send-message" },
+    { "tap": "open-review", "expect": { "text": "Участники хотят поесть", "notText": "Хоч упиццы" } },
+    { "expect": { "text": "Что в итоге закажут участники?" } },
+    { "tap": "protocol-question-source", "expect": { "text": "Исходные реплики" } },
+    { "tap": "source-turn-1", "expect": { "text": "Хоч упиццы" } },
+    { "tap": "source-turn-2", "expect": { "text": "Хочу роллы" } },
+    { "tap": "screen-back", "expect": { "text": "Что в итоге закажут участники?" } }
+  ]
+}

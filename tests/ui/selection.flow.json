@@ -1,0 +1,30 @@
+{
+  "name": "Link a question to several messages",
+  "steps": [
+    { "tap": "new-meeting" },
+    { "tap": "open-examples" },
+    { "tap": "example-0", "expect": { "notNode": "select-messages" } },
+    { "scroll": "dialogue", "by": -350 },
+    { "tap": "message-example-0-6", "expect": { "node": "message-menu", "notNode": "question-from-selection" } },
+    { "tap": "select-message-action", "expect": { "text": "Выбрано: 1" } },
+    { "tap": "message-example-0-6", "expect": { "notNode": "question-from-selection" } },
+    { "tap": "message-example-0-6", "expect": { "text": "Выбрано: 1" } },
+    { "scroll": "dialogue", "by": 250 },
+    { "tap": "message-example-0-7", "expect": { "text": "Выбрано: 2" } },
+    { "tap": "question-from-selection", "expect": { "text": "Реплик: 2" } },
+    { "type": "linked-question-text", "text": "Когда продолжится заседание?" },
+    { "tap": "add-linked-question", "expect": { "text": "Когда продолжится заседание?" } },
+    { "tap": "screen-back" },
+    { "tap": "open-questions", "expect": { "text": "Когда продолжится заседание?" } },
+    { "tap": "screen-back" },
+    { "tap": "unfiled-folder" },
+    { "tap": "folder-entry", "expect": { "notNode": "select-messages" } },
+    { "scroll": "dialogue", "by": 550 },
+    { "hold": "message-example-0-6", "ms": 700,
+      "expect": { "text": "Выбрано: 1", "notNode": "message-menu" } },
+    { "scroll": "dialogue", "by": 230 },
+    { "tap": "message-example-0-7" },
+    { "tap": "delete-selected-messages", "expect": { "text": "Реплик: 2" } },
+    { "tap": "confirm-delete-messages", "expect": { "text": "Протокол", "notText": "Всегда по-разному." } }
+  ]
+}

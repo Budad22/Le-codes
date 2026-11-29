@@ -1,0 +1,56 @@
+:root {
+  font: 16px/1.45 system-ui, sans-serif;
+  color-scheme: light dark;
+}
+
+body {
+  margin: 0;
+}
+
+main {
+  max-width: 38rem;
+  margin: auto;
+  padding: 12px;
+}
+
+form {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+}
+
+button, textarea {
+  font: inherit;
+  padding: 8px;
+}
+
+textarea {
+  box-sizing: border-box;
+  width: 100%;
+  resize: vertical;
+}
+
+output {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.review-card {
+  border-block-start: 1px solid GrayText;
+  margin-block: 1rem;
+  padding-block-start: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.review-card blockquote {
+  margin: 0 0 0.5rem;
+}
+
+.review-card h3 {
+  margin: 0.75rem 0 0.5rem;
+  font-size: 1rem;
+}
+
+.review-card span:not(:empty) {
+  margin-inline-start: 0.75rem;
+}
