@@ -68,6 +68,23 @@ test("known participant labels do not count as factual numbers in a resolved cho
   assert.deepEqual(review, { summary, summaryPoints: [{ text: summary, turnIds: [2, 3] }], questions: [] })
 })
 
+test("a blocked plan with an unconfirmed alternative receives a separately grounded question", async () => {
+  const turns = [
+    { id: 1, speakerId: "А", text: "Отправим документы в понедельник." },
+    { id: 2, speakerId: "Б", text: "В понедельник не получится. Сможем во вторник." },
+  ]
+  const summary = "Отправку в понедельник отклонили, предложили вторник."
+  const question = { text: "Подтвердили ли отправку во вторник?", turnIds: [1, 2] }
+  const report = await reviewDialogue(turns, async (messages, schema) => {
+    if (!schema) return output(summary, [1, 2])
+    assert.deepEqual(schema.required, ["questions"])
+    assert.deepEqual(JSON.parse(messages[1].content).turns, turns)
+    return JSON.stringify({ questions: [question, { text: "Что ещё решили?", turnIds: [99] }] })
+  })
+  assert.deepEqual(report.summaryPoints, [{ text: summary, turnIds: [1, 2] }])
+  assert.deepEqual(report.questions, [question])
+})
+
 test("a correction supersedes the old statement while keeping its evidence link", async () => {
   const turn = { id: 5, speakerId: "Участник 1", text: "Я сказал восемь тысяч. Оговорился, шесть тысяч по квитанции." }
   const result = await reviewDialogue([turn], async messages => {

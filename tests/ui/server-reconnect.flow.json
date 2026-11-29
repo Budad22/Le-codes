@@ -13,7 +13,7 @@
     { "tap": "asr-settings", "expect": { "text": "Проверить и сохранить" } },
     { "tap": "connect-asr", "expect": { "text": "Участники" } },
     { "tap": "asr-settings" },
-    { "fill": "asr-origin", "text": "https://different.example.test" },
+    { "type": "asr-origin", "text": "https://different.example.test" },
     { "tap": "connect-asr", "expect": { "text": "Проверьте ключ сервера." } }
   ]
 }

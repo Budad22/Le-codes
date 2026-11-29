@@ -120,20 +120,24 @@ export function protocolScreen(
     }
   }
   return page([
-    heading("Краткий протокол", 33)
-      .style({ fontSize: "clamp(22px, 9.5vw, 33px)", textWrap: "nowrap" }).named("protocol-title"),
-    answer || openNextAudio ? UIColumn(
-      UIRow(
+    UIColumn(
+      heading("Краткий протокол", 33).style({
+        fontSize: "clamp(22px, 9.5vw, 33px)", textWrap: "nowrap",
+        $landscape: { fontSize: 28, flexGrow: 1 },
+      }).named("protocol-title"),
+      answer || openNextAudio ? UIRow(
         openNextAudio ? smallButton("Расшифровать ещё", () => {
           closed = true
           openNextAudio()
         }).named("transcribe-next-audio") : null,
         answer ? smallButton(() => checking.value ? "Ищем несовпадения…" : "Найти несовпадения",
           () => { void runAnalysis() }).named("find-hearing-disagreements") : null,
-      ).style({ gap: 6, flexWrap: "wrap" }),
-      UIColumn(() => analysisStatus.value ? [caption(analysisStatus.value)] : []),
-    ).style({ gap: 5 }) : null,
-    UIColumn(() => pending.value ? [caption("Готовим пересказ всего диалога…")] : []),
+      ).style({ gap: 6, flexWrap: "wrap" }) : null,
+    ).style({ gap: 10, $landscape: { flexDirection: "row", flexWrap: "wrap", alignItems: "center" } }),
+    UIColumn(() => [
+      analysisStatus.value ? caption(analysisStatus.value) : null,
+      pending.value ? caption("Готовим пересказ всего диалога…") : null,
+    ]).style({ gap: 5 }),
     UIColumn(() => {
       const data = read()
       const cached = generated.value
@@ -153,6 +157,7 @@ export function protocolScreen(
       ).style({ gap: 4 }))
     }).style({
       p: 15, gap: 13, borderRadius: 12, bgColor: ink.surface, border: "1px solid " + ink.border,
+      $landscape: { py: 8, gap: 6 },
     }).named("hearing-summary"),
     UIColumn(() => recapFailed.value ? [
       caption("Пересказ пока недоступен."),

@@ -10,11 +10,11 @@ if (source.startsWith('{"version":1,')) {
   const url = new URL("/v1/chat/completions", upstream)
   if (url.protocol !== "http:" || url.hostname !== "127.0.0.1") throw Error("Use the local inference server")
   const signal = AbortSignal.timeout(6 * 60_000)
-  const report = await reviewDialogue(turns, async messages => {
+  const report = await reviewDialogue(turns, async (messages, schema = reviewSchema) => {
     const response = await fetch(url, {
       method: "POST", headers: { "Content-Type": "application/json" }, signal,
       body: JSON.stringify({ messages, temperature: 0, max_tokens: 850,
-        response_format: { type: "json_schema", schema: reviewSchema },
+        response_format: { type: "json_schema", schema },
         chat_template_kwargs: { enable_thinking: false } }),
     })
     if (!response.ok) throw Error("Dialogue inference failed")
