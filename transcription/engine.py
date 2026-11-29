@@ -40,6 +40,11 @@ class Voice:
     speaker: int
 
 
+AlignedWord = tuple[Word, int | None, list[Voice]]
+SENTENCE_END = (".", "!", "?", "…")
+UNFINISHED_CONNECTOR = re.compile(r"\b(?:а|в|во|до|за|и|из|к|на|не|о|об|от|по|под|при|с|со|у|что)$", re.I)
+
+
 @dataclass(frozen=True)
 class VoiceProfile:
     embedding: np.ndarray
@@ -112,7 +117,7 @@ def continues_same_voice(word: Word, speaker: int, owner: int, candidates: list[
                                   and voice.end - voice.start <= 0.4 for voice in competing)
 
 
-def aligned_words(words: list[Word], voices: list[Voice]):
+def aligned_words(words: list[Word], voices: list[Voice]) -> list[AlignedWord]:
     aligned = []
     active = []
     next_voice = 0
@@ -127,6 +132,63 @@ def aligned_words(words: list[Word], voices: list[Voice]):
     return aligned
 
 
+def closes_sentence(text: str) -> bool:
+    return text.rstrip(" \t\r\n»”\"’')]}—–").endswith(SENTENCE_END)
+
+
+def fill_short_speaker_gaps(aligned: list[AlignedWord]) -> None:
+    """Recover unlabelled fragments inside a phrase without guessing across a change of voice."""
+    max_word_gap = 0.22
+    stop = 0
+    while stop < len(aligned):
+        start = stop
+        first, owner, _ = aligned[start]
+        stop += 1
+        if owner is not None:
+            continue
+        last = first
+        while stop < len(aligned):
+            word, owner, _ = aligned[stop]
+            if owner is not None or closes_sentence(last.text) or word.start - last.end > max_word_gap:
+                break
+            last = word
+            stop += 1
+        duration = last.end - first.start
+        if stop - start > 3 or duration > 1.2:
+            continue
+
+        left = right = None
+        connector = False
+        if start:
+            previous, speaker, _ = aligned[start - 1]
+            if first.start - previous.end <= max_word_gap and not closes_sentence(previous.text):
+                left = speaker
+                connector = bool(UNFINISHED_CONNECTOR.search(previous.text.rstrip()))
+        if stop < len(aligned):
+            following, speaker, _ = aligned[stop]
+            gap = following.start - last.end
+            if (gap <= max_word_gap and not closes_sentence(last.text)
+                    or gap <= 0.35 and left is not None and left == speaker):
+                right = speaker
+        candidates = {left, right} - {None}
+        if len(candidates) != 1:
+            continue
+        speaker = next(iter(candidates))
+        both_sides = left == right
+        if not both_sides and not (left is not None and connector) and duration > 0.7:
+            continue
+
+        # A sustained competing voice can be a real interruption, even between matching neighbours.
+        min_overlap = min(0.12, max(0.03, duration * 0.5)) if both_sides else 0.035
+        if any(voice.speaker != speaker and (not both_sides or voice.end - voice.start >= 0.4)
+               and min(last.end, voice.end) - max(first.start, voice.start) >= min_overlap
+               for index in range(start, stop) for voice in aligned[index][2]):
+            continue
+        for index in range(start, stop):
+            word, _, active = aligned[index]
+            aligned[index] = (word, speaker, active)
+
+
 def is_short_island(aligned, index: int, speaker: int) -> bool:
     if not 0 < index < len(aligned) - 1:
         return False
@@ -135,7 +197,7 @@ def is_short_island(aligned, index: int, speaker: int) -> bool:
     following, following_owner, after = aligned[index + 1]
     if previous_owner != speaker or following_owner != speaker or following.start - word.end > 0.35:
         return False
-    if word.end - word.start > 0.65 or word.text.rstrip().endswith((".", "!", "?", "…")):
+    if word.end - word.start > 0.65 or closes_sentence(word.text):
         return False
 
     def overlaps(candidate, voices, wanted):
@@ -167,6 +229,7 @@ def dialogue(words: list[Word], voices: list[Voice]) -> list[dict]:
         turns.append(turn)
 
     aligned = aligned_words(words, voices)
+    fill_short_speaker_gaps(aligned)
     for index, (word, owner, active) in enumerate(aligned):
         sentence_end = parts and parts[-1].rstrip().endswith((".", "!", "?", "…"))
         too_long = length >= 700 or (length >= 280 and sentence_end)
@@ -207,6 +270,23 @@ def interrupted_speech_blocks(turns: list[dict]) -> int:
 def speaker_pattern(turns: list[dict]):
     labels = {}
     return [(labels.setdefault(turn.get("speakerId"), len(labels)), turn["text"]) for turn in turns]
+
+
+def attach_punctuation(turns: list[dict]) -> list[dict]:
+    result = []
+    pending = []
+    for turn in turns:
+        if not any(char.isalnum() for char in turn["text"]):
+            pending.append(turn["text"])
+            continue
+        if pending:
+            turn = {**turn, "text": " ".join([*pending, turn["text"]])}
+            pending.clear()
+        result.append(turn)
+    if pending and result:
+        last = result[-1]
+        result[-1] = {**last, "text": " ".join([last["text"], *pending])}
+    return result
 
 
 def quiet_ranges(samples: np.ndarray, minimum: int) -> list[tuple[int, int]]:
@@ -365,6 +445,84 @@ def review_voice_boundaries(turns: list[dict], profile) -> list[dict]:
             if answer is not None and similarity - now.embedding @ answer.embedding >= 0.24:
                 reviewed[index] = {**current, "speakerId": speaker}
     return reviewed
+
+
+def review_spoken_fragments(turns: list[dict], profile) -> list[dict]:
+    """Use short voice samples to resolve remaining fragments of a clearly connected phrase."""
+    reviewed = turns.copy()
+    join_previous = set()
+    for index, current in enumerate(turns):
+        duration = current["endMs"] - current["startMs"]
+        if current.get("speakerId") is not None or not 300 <= duration <= 1200:
+            continue
+        if not 1 <= len(re.findall(r"\w+", current["text"])) <= 3:
+            continue
+        references = []
+        if index:
+            previous = turns[index - 1]
+            if (previous.get("speakerId") is not None and not closes_sentence(previous["text"])
+                    and current["startMs"] - previous["endMs"] <= 180):
+                references.append(index - 1)
+        if index + 1 < len(turns):
+            following = turns[index + 1]
+            if (following.get("speakerId") is not None and not closes_sentence(current["text"])
+                    and following["startMs"] - current["endMs"] <= 180):
+                references.append(index + 1)
+        speakers = {turns[ref]["speakerId"] for ref in references}
+        if len(speakers) != 1:
+            continue
+        speaker = next(iter(speakers))
+        sample = profile(index, "start")
+        if sample is None:
+            continue
+        neighbours = [profile(ref, "end" if ref < index else "start") for ref in references]
+        if not all(voice is not None and compatible_pitch(sample, voice) for voice in neighbours):
+            continue
+        match = min(sample.embedding @ voice.embedding for voice in neighbours)
+        if match < (0.30 if duration < 650 else 0.39):
+            continue
+        rivals = [profile(ref, "end" if ref < index else "start")
+                  for ref in range(max(0, index - 8), min(len(turns), index + 9))
+                  if turns[ref].get("speakerId") not in (None, speaker)]
+        alternatives = [sample.embedding @ voice.embedding for voice in rivals if voice is not None]
+        if not alternatives or match - max(alternatives) < 0.075:
+            continue
+        reviewed[index] = {**current, "speakerId": speaker}
+        join_previous.update(max(index, ref) for ref in references)
+
+    combined = []
+    for index, turn in enumerate(reviewed):
+        if index in join_previous and len(combined[-1]["text"]) + len(turn["text"]) < 700:
+            previous = combined[-1]
+            combined[-1] = {**previous, "text": previous["text"] + " " + turn["text"],
+                            "endMs": max(previous["endMs"], turn["endMs"])}
+        else:
+            combined.append(turn)
+    return combined
+
+
+def turn_voice_profiles(samples: np.ndarray, turns: list[dict], get_extractor):
+    profiles = {}
+
+    def profile(index, edge=None):
+        key = (index, edge)
+        if key not in profiles:
+            turn = turns[index]
+            begin = max(0, round(turn["startMs"] * SAMPLE_RATE / 1000))
+            end = min(len(samples), round(turn["endMs"] * SAMPLE_RATE / 1000))
+            length = min(end - begin, (2 if edge else 8) * SAMPLE_RATE)
+            minimum = 0.3 if edge else 0.65
+            if length < minimum * SAMPLE_RATE:
+                profiles[key] = None
+            else:
+                first = end - length if edge == "end" else begin
+                if edge is None:
+                    first = (begin + end - length) // 2
+                clip = samples[first:first + length]
+                profiles[key] = VoiceProfile(speaker_embedding(clip, get_extractor()), pitch_band(clip))
+        return profiles[key]
+
+    return profile
 
 
 def separated_speech(samples: np.ndarray, extractor) -> list[Voice]:
@@ -533,21 +691,6 @@ class Transcriber:
         if not words:
             return []
         turns = self.diarized_dialogue(samples, words)
-
-        profiles = {}
-
-        def profile(index):
-            if index not in profiles:
-                turn = turns[index]
-                begin = max(0, round(turn["startMs"] * SAMPLE_RATE / 1000))
-                end = min(len(samples), round(turn["endMs"] * SAMPLE_RATE / 1000))
-                length = min(end - begin, 8 * SAMPLE_RATE)
-                if length < 0.65 * SAMPLE_RATE:
-                    profiles[index] = None
-                else:
-                    first = (begin + end - length) // 2
-                    clip = samples[first:first + length]
-                    profiles[index] = VoiceProfile(speaker_embedding(clip, self.embeddings), pitch_band(clip))
-            return profiles[index]
-
-        return review_voice_boundaries(turns, profile)
+        profile = turn_voice_profiles(samples, turns, lambda: self.embeddings)
+        reviewed = review_voice_boundaries(turns, profile)
+        return attach_punctuation(review_spoken_fragments(reviewed, profile))

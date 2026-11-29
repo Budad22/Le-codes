@@ -3,7 +3,10 @@ from unittest.mock import Mock
 
 import numpy as np
 
-from engine import SAMPLE_RATE, Transcriber, Voice, VoiceProfile, Word, dialogue, review_voice_boundaries
+from engine import (
+    SAMPLE_RATE, Transcriber, Voice, VoiceProfile, Word, attach_punctuation, dialogue, review_spoken_fragments,
+    review_voice_boundaries,
+)
 
 
 class SpeakerBoundaryTests(unittest.TestCase):
@@ -23,6 +26,81 @@ class SpeakerBoundaryTests(unittest.TestCase):
             [("1", "Завтра?"), ("0", "Да.")],
         )
 
+
+    def test_unassigned_word_inside_a_phrase_keeps_the_surrounding_speaker(self):
+        words = [Word(0.5, 0.90, " Документы"), Word(1.08, 1.27, " передали"),
+                 Word(1.44, 1.90, " сегодня.")]
+        voices = [Voice(0.3, 0.84, 0), Voice(1.52, 2.1, 0)]
+        turns = dialogue(words, voices)
+        self.assertEqual(
+            [(turn["speakerId"], turn["text"], turn["startMs"], turn["endMs"]) for turn in turns],
+            [("0", "Документы передали сегодня.", 500, 1900)],
+        )
+
+    def test_unassigned_end_of_an_unfinished_phrase_keeps_the_speaker(self):
+        words = [Word(0.5, 0.90, " Принесите"), Word(1.08, 1.35, " оригинал.")]
+        voices = [Voice(0.3, 0.84, 0)]
+        turns = dialogue(words, voices)
+        self.assertEqual([(turn["speakerId"], turn["text"]) for turn in turns],
+                         [("0", "Принесите оригинал.")])
+
+    def test_unconfirmed_answer_stays_separate_from_the_question(self):
+        words = [Word(0.5, 0.90, " Подтверждаете?"), Word(1.08, 1.27, " Да."),
+                 Word(1.44, 1.90, " Продолжайте.")]
+        voices = [Voice(0.3, 0.84, 0), Voice(1.52, 2.1, 0)]
+        turns = dialogue(words, voices)
+        self.assertEqual([turn.get("speakerId") for turn in turns], ["0", None, "0"])
+
+    def test_unassigned_question_ending_after_a_preposition_keeps_the_speaker(self):
+        words = [Word(0.5, 0.90, " Получили по"), Word(1.08, 1.40, " электронной"),
+                 Word(1.40, 2.0, " почте?")]
+        voices = [Voice(0.3, 0.84, 0)]
+        turns = dialogue(words, voices)
+        self.assertEqual([(turn["speakerId"], turn["text"]) for turn in turns],
+                         [("0", "Получили по электронной почте?")])
+
+    def test_punctuation_stays_with_text_without_creating_an_unknown_speaker(self):
+        turns = [
+            {"text": "Подтверждаете?", "speakerId": "0"},
+            {"text": "—"},
+            {"text": "Да.", "speakerId": "1"},
+        ]
+        self.assertEqual(attach_punctuation(turns),
+                         [turns[0], {"text": "— Да.", "speakerId": "1"}])
+
+    def test_both_context_and_voice_are_needed_to_join_an_overlapping_fragment(self):
+        turns = [
+            {"text": "Продолжайте.", "speakerId": "1", "startMs": 0, "endMs": 1300},
+            {"text": "Отправили по", "speakerId": "0", "startMs": 1700, "endMs": 2800},
+            {"text": "почте в", "startMs": 2800, "endMs": 3700},
+            {"text": "прошлую среду.", "speakerId": "0", "startMs": 3700, "endMs": 5100},
+        ]
+        voice = VoiceProfile(np.array([1.0, 0]), (170, 230))
+        other = VoiceProfile(np.array([0.0, 1]), (130, 200))
+        profiles = [other, voice, voice, voice]
+        reviewed = review_spoken_fragments(turns, lambda index, edge: profiles[index])
+        self.assertEqual(reviewed, [turns[0], {**turns[1], "endMs": 5100,
+                                             "text": "Отправили по почте в прошлую среду."}])
+        profiles[2] = other
+        self.assertEqual(review_spoken_fragments(turns, lambda index, edge: profiles[index]), turns)
+        profiles[2] = VoiceProfile(voice.embedding, (85, 115))
+        self.assertEqual(review_spoken_fragments(turns, lambda index, edge: profiles[index]), turns)
+
+    def test_sustained_overlapping_voice_leaves_the_word_unassigned(self):
+        words = [Word(0.5, 0.90, " Документы"), Word(1.08, 1.27, " передали"),
+                 Word(1.44, 1.90, " сегодня.")]
+        voices = [Voice(0.3, 2.1, 0), Voice(0.96, 1.37, 1)]
+        turns = dialogue(words, voices)
+        self.assertEqual([turn.get("speakerId") for turn in turns], ["0", None, "0"])
+
+    def test_unassigned_short_prefix_does_not_inherit_an_unrelated_sentence(self):
+        words = [Word(0.5, 0.90, " Я не"), Word(1.03, 1.30, " возражаю."),
+                 Word(1.65, 2.45, " Давайте по очереди."),
+                 Word(2.7, 2.96, " Коллеги,"), Word(3.06, 3.65, " продолжайте.")]
+        voices = [Voice(0.3, 0.8, 0), Voice(3.2, 3.9, 1)]
+        turns = dialogue(words, voices)
+        self.assertEqual([(turn.get("speakerId"), turn["text"]) for turn in turns],
+                         [("0", "Я не возражаю."), (None, "Давайте по очереди."), ("1", "Коллеги, продолжайте.")])
 
     def test_short_island_inside_a_phrase_keeps_the_surrounding_speaker(self):
         words = [Word(1.0, 1.4, " Думаю"), Word(1.4, 1.91, " завтра,"),
