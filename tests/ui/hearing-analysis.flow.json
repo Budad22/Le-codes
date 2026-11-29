@@ -45,10 +45,9 @@
     {
       "tap": "new-meeting"
     },
-    { "tap": "meeting-options" },
-    { "tap": "server-guide", "expect": { "text": "Запуск серверов" } },
-    { "scroll": "page-content", "by": 2400 },
-    { "expect": { "text": "tailscale serve --bg --https=8444 18740" } },
+    { "tap": "meeting-options", "expect": { "notText": "Запуск серверов" } },
+    { "tap": "hearing-server-settings", "expect": { "text": "Что это такое?" } },
+    { "tap": "analysis-about", "expect": { "text": "разные даты одного события", "notText": "tailscale serve" } },
     { "tap": "screen-back" },
     { "tap": "screen-back" },
     {
@@ -78,11 +77,9 @@
       "tap": "folder-entry"
     },
     {
-      "tap": "saved-meeting-more"
+      "tap": "saved-meeting-more",
+      "expect": { "notText": "Запуск серверов" }
     },
-    { "tap": "saved-server-guide", "expect": { "text": "Запуск серверов" } },
-    { "tap": "screen-back", "expect": { "node": "saved-protocol" } },
-    { "tap": "saved-meeting-more" },
     {
       "tap": "saved-hearing-server-settings",
       "expect": {
@@ -93,6 +90,8 @@
       "type": "analysis-origin",
       "text": "https://100.91.51.27:8444/"
     },
+    { "tap": "analysis-about", "expect": { "text": "разные даты одного события" } },
+    { "tap": "analysis-about", "expect": { "text": "Что это такое?", "notText": "разные даты одного события" } },
     {
       "type": "analysis-token",
       "text": "tokentesttokentesttokentesttokentest"

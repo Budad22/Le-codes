@@ -24,7 +24,7 @@ type Settings = {
   title: string
   detail: string
   prefix: string
-  placeholder?: string
+  about?: string
   current: TranscriptionConnection | null
   parse: (origin: string, token: string) => TranscriptionConnection
   check: (connection: TranscriptionConnection) => Promise<void>
@@ -33,13 +33,14 @@ type Settings = {
 }
 
 export function openServerSettings(options: Settings) {
-  const { current, prefix } = options
+  const { current, prefix, about } = options
   const error = signal("")
   const saving = signal(false)
+  const showAbout = signal(false)
   let closed = false
   const style = { height: 48, px: 12, fontSize: 16, bgColor: ink.surface, borderRadius: 12,
     border: "1px solid " + ink.fieldBorder } as const
-  const origin = UIInput().style({ ...style, type: "url", placeholder: options.placeholder ?? "https://сервер" }).named(prefix + "-origin")
+  const origin = UIInput().style({ ...style, type: "url", placeholder: "https://сервер" }).named(prefix + "-origin")
   const token = UIInput().style({ ...style, type: "password", placeholder: "Ключ сервера" }).named(prefix + "-token")
   origin.value = current?.origin ?? ""
   function back() {
@@ -63,7 +64,16 @@ export function openServerSettings(options: Settings) {
   }
   Router.push(page([
     heading(options.title),
-    caption(options.detail),
+    UIColumn(
+      caption(options.detail),
+      about ? UIButton(UIText(() => showAbout.value ? "Скрыть описание" : "Что это такое?")
+        .style({ color: ink.accent, fontSize: 14, textDecoration: "underline" }))
+        .style({ alignSelf: "flex-start", minHeight: 44, $pressed: { opacity: 0.7 } })
+        .onClick(() => { showAbout.value = !showAbout.value }).named(prefix + "-about") : null,
+      about ? UIColumn(() => showAbout.value ? [
+        caption(about).style({ p: 12, bgColor: ink.lavender, borderRadius: 10 }),
+      ] : []) : null,
+    ).style({ gap: 2 }),
     UIColumn(sectionTitle("Адрес"), origin).style({ gap: 6 }),
     UIColumn(sectionTitle("Ключ"), token).style({ gap: 6 }),
     action("Подключить", () => { void save() }).named("connect-" + prefix),

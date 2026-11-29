@@ -1,6 +1,5 @@
 import { protocolScreen } from "./protocol"
 import { openHearingServerSettings } from "./analysis-settings"
-import { openServerGuide } from "./server-guide"
 import { audioFiles } from "./audio-files"
 import { modelRecapVersion } from "../meeting/recap"
 import { removeMeetingAudio } from "../meeting/audio-attachments"
@@ -298,10 +297,6 @@ function showEntry(entry: Entry, edit: EditMeeting, startAt?: Question) {
         more.value = false
         void openHearingServerSettings()
       }).named("saved-hearing-server-settings"),
-      demoRow("Запуск серверов", () => {
-        more.value = false
-        openServerGuide()
-      }).named("saved-server-guide"),
       deleteButton("Удалить заседание", () => {
         more.value = false
         confirmDeletion(

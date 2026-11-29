@@ -6,7 +6,7 @@ const storageKey = "meeting.protocol.hearing-analysis.v1"
 const analysisPath = "/v1/hearing/analysis"
 const maxRequestBytes = 512 * 1024
 
-const unreachable = "Сервер разбора недоступен. Проверьте Tailscale и сертификат HTTPS."
+const unreachable = "Сервер разбора недоступен. Проверьте адрес и подключение."
 
 export { transcriptionConnection as hearingServerConnection }
 

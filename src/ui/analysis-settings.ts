@@ -5,9 +5,9 @@ export async function openHearingServerSettings() {
   const current = await readHearingServer()
   openServerSettings({
     title: "Сервер разбора",
-    detail: "В разбор отправляется только текст реплик. Нажмите «Найти несовпадения» в протоколе.",
+    detail: "Помогает находить несовпадения в диалоге.",
+    about: "Сервер разбора — это отдельный компьютер, который сверяет реплики. Например, он может заметить, что участники назвали разные даты одного события. СудПом покажет, где это прозвучало, чтобы вы могли уточнить детали. На сервер отправляется только текст реплик.",
     prefix: "analysis",
-    placeholder: "https://100.91.51.27:8444",
     current,
     parse: hearingServerConnection,
     check: checkHearingServer,

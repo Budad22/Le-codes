@@ -8,7 +8,6 @@ import type { Analysis, MeetingProcessing } from "./src/contracts/meeting-engine
 import type { Entry } from "./src/meeting/history"
 import { audioInput } from "./src/ui/audio-input"
 import { openHearingServerSettings } from "./src/ui/analysis-settings"
-import { openServerGuide } from "./src/ui/server-guide"
 import { transcriptDraft } from "./src/ui/transcript-draft"
 import { meetingTabs, messageSelection, openAnswer, openMessageEditor, smallButton, speakerName, timeline } from "./src/ui/dialogue"
 import { chooseFolders, folderLabels, historyWritable, journalSections, saveMeeting } from "./src/ui/journal"
@@ -337,7 +336,6 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
             demoRow("Участники", editNames),
             demoRow("Сервер расшифровки", audio.settings).named("asr-settings"),
             demoRow("Сервер разбора", () => { void openHearingServerSettings() }).named("hearing-server-settings"),
-            demoRow("Запуск серверов", openServerGuide).named("server-guide"),
             demoRow("Папки", () => chooseFolders(value => {
               const previous = folders.value
               folders.value = value
