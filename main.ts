@@ -1,4 +1,4 @@
-import { analyzeExample, examples } from "./src/meeting/examples"
+import { analyzeExample, exampleRecording, examples } from "./src/meeting/examples"
 import { analyzeHearingLocally, hearingSummaryVersion, reconcileReviewQuestions } from "./src/meeting/hearing-review"
 import { protocolScreen } from "./src/ui/protocol"
 import { modelRecapVersion } from "./src/meeting/recap"
@@ -15,7 +15,7 @@ import { action, caption, demoRow, field, frame, heading, homeIntro, ink, landsc
 
 let sequence = 0
 
-function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?: string, showAudio = false) {
+function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?: string) {
   const messages = signal<Message[]>(initial?.messages ?? [])
   const questions = signal<Question[]>(initial?.questions ?? [])
   const names = signal<[string, string]>(initial?.speakers ?? ["", ""])
@@ -97,10 +97,7 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
   }
   const audio = audioInput(id, () => persist(true), () => audioName.value, removeLegacyAudio,
     {
-      read: () => {
-        const example = examples.find(item => item.id === exampleAudioId.value)
-        return example ? { key: "example-" + example.id, name: example.title + ".mp3", asset: example.audio } : undefined
-      },
+      read: () => exampleRecording(exampleAudioId.value),
       detach: () => {
         const previous = exampleAudioId.value
         exampleAudioId.value = undefined
@@ -441,18 +438,14 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
       $landscape: { flexDirection: "row", alignItems: "flex-end", gap: 10, pb: "max(safe-bottom, 6px)" },
     }).named("message-composer"),
   ).style({ flexGrow: 1, flexShrink: 1, flexBasis: 0 }), back,
-  () => tabs.fromQuestion() ? "К вопросам" : tabs.questionsOpen() ? "К диалогу" : "Назад").onOpen(() => {
-    if (!showAudio) return
-    showAudio = false
-    setTimeout(() => openAudio(), 0)
-  })
+  () => tabs.fromQuestion() ? "К вопросам" : tabs.questionsOpen() ? "К диалогу" : "Назад")
 }
 
 function startApp(processing?: MeetingProcessing) {
   Router.init(page([
     homeIntro(),
     historyWritable() ? action("Новое заседание", () => Router.push(compose(undefined, processing))).named("new-meeting") : null,
-    ...journalSections((entry, audio) => Router.push(compose(entry, processing, undefined, audio)),
+    ...journalSections(entry => Router.push(compose(entry, processing)),
       folder => Router.push(compose(undefined, processing, folder))),
   ]))
 }

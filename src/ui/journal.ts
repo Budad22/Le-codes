@@ -1,7 +1,9 @@
 import { protocolScreen } from "./protocol"
 import { openHearingServerSettings } from "./analysis-settings"
+import { audioFiles } from "./audio-files"
 import { modelRecapVersion } from "../meeting/recap"
 import { removeMeetingAudio } from "../meeting/audio-attachments"
+import { exampleRecording } from "../meeting/examples"
 import { loadHistory, persistHistory } from "../meeting/history"
 import type { Entry, Journal } from "../meeting/history"
 import { dialogueForReview, isOpenQuestion, removeDialogueMessages } from "../meeting/dialogue"
@@ -41,7 +43,7 @@ const inbox = "Без папки"
 export const folderLabel = (folder?: string) =>
   !folder ? inbox : folder === inbox ? folder + " (пользовательская)" : folder
 export const folderLabels = (names: string[]) => names.length ? names.map(folderLabel).join(", ") : inbox
-type EditMeeting = (entry: Entry, showAudio?: boolean) => void
+type EditMeeting = (entry: Entry) => void
 
 function update(next: Journal) {
   if (!historyWritable()) throw new Error("История доступна только для чтения.")
@@ -183,6 +185,14 @@ export function chooseFolders(select?: (folders: string[]) => void, initial: str
   ], () => Router.pop()))
 }
 
+function showSavedAudio(entry: Entry) {
+  const files = audioFiles(entry.id, () => entry.audioName, () => exampleRecording(entry.exampleAudioId))
+  Router.push(page([
+    heading("Аудиофайлы"),
+    files.createView(),
+  ], () => Router.pop()).onOpen(() => { void files.refresh() }).onClose(files.stop))
+}
+
 function showEntry(entry: Entry, edit: EditMeeting, startAt?: Question) {
   const fontSize = 13
   const current = computed(() => journal.value.entries.find(item => item.id === entry.id) ?? entry)
@@ -251,7 +261,7 @@ function showEntry(entry: Entry, edit: EditMeeting, startAt?: Question) {
           UIText(() => entry.date + " · " + folderLabels(current.value.folders))
             .style({ fontSize: 13, color: ink.textMuted, lineClamp: 1 }),
         ).style({ flexGrow: 1, flexBasis: 0, gap: 4, minWidth: 0 }),
-        writable ? smallButton("Аудио", () => edit(current.value, true), undefined, fontSize).named("saved-audio") : null,
+        smallButton("Аудиофайлы", () => showSavedAudio(current.value), undefined, fontSize).named("saved-audio"),
       ).style({
         px: 16, pt: 12, pb: 6, gap: 5, alignItems: "center",
         $landscape: { flexGrow: 2, flexBasis: 0, px: 0, py: 0, minWidth: 0 },

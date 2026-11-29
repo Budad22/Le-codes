@@ -72,6 +72,11 @@ export const examples: readonly Example[] = [
   },
 ]
 
+export function exampleRecording(id?: string) {
+  const example = examples.find(item => item.id === id)
+  return example ? { key: "example-" + example.id, name: example.title + ".mp3", asset: example.audio } : undefined
+}
+
 export function analyzeExample(turns: readonly Turn[], revision: number): Analysis | null {
   const example = examples.find(item => item.lines.length === turns.length
     && item.lines.every(([, line], i) => line === turns[i].text))

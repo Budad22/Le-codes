@@ -11,14 +11,21 @@ export type ExampleAttachment = {
   detach: () => boolean
 }
 
-export function audioFiles(meetingId: string, ensureMeeting: () => boolean,
-  legacyName: () => string | undefined, removeLegacy: () => boolean, example: ExampleAttachment) {
+type AudioFileEdits = {
+  ensureMeeting: () => boolean
+  removeLegacy: () => boolean
+  detachExample: () => boolean
+}
+
+export function audioFiles(meetingId: string, legacyName: () => string | undefined,
+  readExample: ExampleAttachment["read"], edits?: AudioFileEdits) {
   const attachments = signal<AttachedAudio[]>([])
   const items = computed<AudioItem[]>(() => {
-    const recording = example.read()
+    const recording = readExample()
     return recording ? [recording, ...attachments.value] : attachments.value
   })
   const busy = signal(false)
+  const loaded = signal(false)
   const error = signal("")
   const playing = signal("")
   let player: AudioPlayer | undefined
@@ -28,14 +35,17 @@ export function audioFiles(meetingId: string, ensureMeeting: () => boolean,
     const version = ++readVersion
     try {
       const items = await listAudioFiles(meetingId)
-      if (readVersion === version) attachments.value = items
+      if (readVersion === version) {
+        attachments.value = items
+        loaded.value = true
+      }
     } catch {
       if (readVersion === version) error.value = "Не удалось открыть список файлов."
     }
   }
 
   async function pick() {
-    if (busy.value) return
+    if (!edits || busy.value) return
     busy.value = true
     error.value = ""
     try {
@@ -51,7 +61,7 @@ export function audioFiles(meetingId: string, ensureMeeting: () => boolean,
         } catch { error.value = "Не удалось прикрепить «" + file.name + "»." }
       }
       if (!added.length) return
-      if (!ensureMeeting()) {
+      if (!edits.ensureMeeting()) {
         await Promise.allSettled(added.map(attachment => detachAudioFile(meetingId, attachment)))
         throw new Error("save_failed")
       }
@@ -61,9 +71,10 @@ export function audioFiles(meetingId: string, ensureMeeting: () => boolean,
   }
 
   function stop() {
-    player?.stop()
+    const current = player
     player = undefined
     playing.value = ""
+    current?.stop()
   }
 
   function play(attachment: AudioItem) {
@@ -84,13 +95,13 @@ export function audioFiles(meetingId: string, ensureMeeting: () => boolean,
   }
 
   async function detach(attachment: AudioItem) {
-    if (busy.value) return
+    if (!edits || busy.value) return
     busy.value = true
     error.value = ""
     if (playing.value === attachment.key) stop()
     try {
       if ("asset" in attachment) {
-        if (!example.detach()) error.value = "Не удалось открепить файл."
+        if (!edits.detachExample()) error.value = "Не удалось открепить файл."
       } else {
         await detachAudioFile(meetingId, attachment)
         await refresh()
@@ -100,24 +111,27 @@ export function audioFiles(meetingId: string, ensureMeeting: () => boolean,
   }
 
   const createView = () => UIColumn(
-    action("Прикрепить файлы", () => { void pick() }).named("attach-audio-files"),
-    caption(files.supported ? "Файлы хранятся на устройстве." : "Файлы с устройства доступны до закрытия приложения."),
+    edits ? action("Прикрепить файлы", () => { void pick() }).named("attach-audio-files") : null,
+    edits ? caption(files.supported ? "Файлы хранятся на устройстве."
+      : "Файлы с устройства доступны до закрытия приложения.") : null,
     UIColumn(() => items.value.map((item, index) => UIColumn(
       sectionTitle(item.name),
       UIRow(
         smallButton(() => playing.value === item.key ? "Остановить" : "Слушать", () => play(item))
           .named("play-attached-" + index),
-        smallButton("Открепить", () => { void detach(item) }).named("detach-audio-" + index),
+        edits ? smallButton("Открепить", () => { void detach(item) }).named("detach-audio-" + index) : null,
       ).style({ gap: 6 }),
     ).style({ p: 10, gap: 4, borderRadius: 10, bgColor: ink.surface }))).style({ gap: 6 }),
     UIColumn(() => {
       const old = legacyName()
-      return old ? [
+      if (old) return [
         caption("Копия файла «" + old + "» недоступна."),
-        smallButton("Убрать", () => {
-          if (!removeLegacy()) error.value = "Не удалось открепить файл."
-        }).style({ alignSelf: "flex-start" }).named("forget-legacy-audio"),
-      ] : []
+        edits ? smallButton("Убрать", () => {
+          if (!edits.removeLegacy()) error.value = "Не удалось открепить файл."
+        }).style({ alignSelf: "flex-start" }).named("forget-legacy-audio") : null,
+      ]
+      if (edits || items.value.length || error.value) return []
+      return [caption(loaded.value ? "Аудиофайлов пока нет." : "Загружаем аудиофайлы…")]
     }),
     UIColumn(() => error.value ? [caption(error.value)] : []),
   ).style({ gap: 9, p: 14, borderRadius: 13, border: "1px solid " + ink.border, bgColor: ink.lavender })

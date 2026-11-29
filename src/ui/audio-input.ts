@@ -57,7 +57,9 @@ export function audioInput(
   const state = signal<"idle" | "starting" | "recording" | "busy" | "dictating" | "finishing">("idle")
   const status = signal("")
   const tab = signal<"transcript" | "files">("transcript")
-  const attachments = audioFiles(meetingId, ensureMeeting, legacyName, removeLegacy, example)
+  const attachments = audioFiles(meetingId, legacyName, example.read, {
+    ensureMeeting, removeLegacy, detachExample: example.detach,
+  })
   const existing = readTranscriptInput(meetingId)
   const audio = signal<File | null>(existing?.file ?? null)
   const transcribed = signal(false)
