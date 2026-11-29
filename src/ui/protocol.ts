@@ -63,7 +63,7 @@ export function protocolScreen(
   async function runRecap() {
     const data = read()
     if (closed || pending.value || !data.messages.length || exampleRecap.value ||
-      data.summaryVersion === modelRecapVersion || generated.value?.messages === data.messages) return
+      (data.summaryVersion === modelRecapVersion && data.summary) || generated.value?.messages === data.messages) return
     const active = () => !closed && read().messages === data.messages
     recapFailed.value = false
     pending.value = true
@@ -134,18 +134,16 @@ export function protocolScreen(
           () => { void runAnalysis() }).named("find-hearing-disagreements") : null,
       ).style({ gap: 6, flexWrap: "wrap" }) : null,
     ).style({ gap: 10, $landscape: { flexDirection: "row", flexWrap: "wrap", alignItems: "center" } }),
-    UIColumn(() => [
-      analysisStatus.value ? caption(analysisStatus.value) : null,
-      pending.value ? caption("Готовим пересказ всего диалога…") : null,
-    ]).style({ gap: 5 }),
+    UIColumn(() => analysisStatus.value ? [caption(analysisStatus.value)] : []),
     UIColumn(() => {
       const data = read()
       const cached = generated.value
       if (!data.messages.length) return [caption("Сначала добавьте реплики.")]
-      const validSaved = data.summary && (data.summaryVersion === modelRecapVersion ||
-        (data.summaryVersion === hearingSummaryVersion && data.summaryPoints?.length))
-      const review = exampleRecap.value ?? (cached?.messages === data.messages ? cached.review : undefined) ??
-        (validSaved ? data : localRecap.value)
+      const ready = exampleRecap.value ?? (cached?.messages === data.messages ? cached.review : undefined) ??
+        (data.summaryVersion === modelRecapVersion && data.summary ? data : undefined)
+      if (!ready && !recapFailed.value) return [caption("Готовим пересказ всего диалога…")]
+      const savedLocal = data.summary && data.summaryVersion === hearingSummaryVersion && data.summaryPoints?.length
+      const review = ready ?? (savedLocal ? data : localRecap.value)
       const points = review.summaryPoints
       if (!points?.length) return review.summary.split(/\n+/u).filter(Boolean).map(line => readingText(line))
       return points.map((point, index) => UIColumn(
