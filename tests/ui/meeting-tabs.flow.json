@@ -1,0 +1,31 @@
+{
+  "name": "Preserve the dialogue and question filter when switching tabs",
+  "steps": [
+    { "tap": "new-meeting" },
+    { "type": "chat-input", "text": "Документ передан в канцелярию." },
+    { "tap": "send-message", "expect": { "text": "Документ передан в канцелярию." } },
+    { "type": "chat-input", "text": "Подтверждение пришло утром." },
+    { "tap": "questions-tab", "expect": { "text": "Открытых вопросов нет.", "notNode": "chat-input" } },
+    { "tap": "dialogue-tab", "expect": { "text": "Документ передан в канцелярию.", "node": "chat-input" } },
+    { "tap": "send-message", "expect": { "text": "Подтверждение пришло утром." } },
+    { "tap": "screen-back" },
+    { "tap": "unfiled-folder" },
+    { "tap": "folder-entry", "expect": { "text": "Документ передан в канцелярию." } },
+    { "tap": "questions-tab", "expect": { "text": "Открытых вопросов нет." } },
+    { "tap": "dialogue-tab", "expect": { "text": "Документ передан в канцелярию." } },
+    { "tap": "screen-back" },
+    { "tap": "screen-back" },
+    { "tap": "new-meeting" },
+    { "tap": "open-examples" },
+    { "tap": "example-0" },
+    { "tap": "questions-tab", "expect": { "text": "Чьи аккаунты учитывались в пополнениях?" } },
+    { "tap": "open-question-source",
+      "expect": { "text": "Это с вас троих", "notNode": "filter-open" } },
+    { "expect": { "text": "К вопросам" } },
+    { "tap": "screen-back", "expect": { "text": "Чьи аккаунты учитывались в пополнениях?", "node": "filter-open" } },
+    { "tap": "filter-solved", "expect": { "text": "Решённых вопросов нет." } },
+    { "tap": "dialogue-tab", "expect": { "text": "Это с вас троих", "node": "chat-input" } },
+    { "tap": "questions-tab", "expect": { "text": "Решённых вопросов нет." } },
+    { "tap": "screen-back", "expect": { "text": "Это с вас троих", "notNode": "filter-open" } }
+  ]
+}

@@ -52,6 +52,7 @@
     { "type": "edit-message-question", "text": "Как сверить сумму пополнений?" },
     { "tap": "save-message", "expect": { "text": "Как сверить сумму пополнений?" } },
     { "tap": "screen-back", "expect": { "text": "Уточнение по аккаунтам" } },
+    { "tap": "screen-back", "expect": { "text": "Учитывались аккаунты одного человека", "node": "filter-solved" } },
     { "tap": "screen-back", "expect": { "text": "Как сверить сумму пополнений?" } },
     { "tap": "filter-solved", "expect": { "text": "Чьи аккаунты учитывались в пополнениях?" } },
     { "expect": { "text": "в конце разговора." } },

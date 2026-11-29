@@ -28,7 +28,7 @@ export function questionCard(
 ) {
   const open = isOpenQuestion(question)
   const answer = questionAnswer(question)
-  return UIColumn(
+  const content = UIColumn(
     options.context || options.inline ? UIText(options.context ?? (open ? "Уточнить" : "Решено")).style({
       fontSize: 13, lineHeight: "1.35em", fontWeight: 600, color: open ? ink.clay : ink.accent,
     }) : null,
@@ -45,11 +45,14 @@ export function questionCard(
       }),
       answerText(answer).named("question-answer"),
     ).style({ gap: 3, px: 10, py: 9, borderRadius: 10, bgColor: ink.lavender }) : null,
-    edit ? answerButton(open, edit).style({ mt: 4 }).named(options.editName) : null,
-  ).style({
+  ).style({ gap: 5, $landscape: options.inline ? { flexGrow: 1, flexBasis: 0, minWidth: 0 } : {} })
+  const editButton = edit ? answerButton(open, edit)
+    .style({ mt: 4, $landscape: options.inline ? { mt: 0, alignSelf: "center" } : {} }).named(options.editName) : null
+  return UIColumn(content, editButton).style({
     p: 14, gap: 5, borderRadius: 16,
     bgColor: options.inline && open ? ink.peach : ink.surface,
     border: "1px solid " + ink.border,
+    $landscape: options.inline ? { flexDirection: "row", alignItems: "center", p: 8, gap: 10 } : {},
   })
 }
 
@@ -90,17 +93,15 @@ export function questionFilter() {
   return { bar, isOpen: () => open.value }
 }
 
-export function meetingTabs(read: () => Question[], jump: (question: Question) => void,
-  answer?: (question: Question) => void, onOpen?: () => void) {
-  const visible = signal(false)
+export function meetingTabs(chat: ReturnType<typeof timeline>, read: () => Question[],
+  answer?: (question: Question) => void, onQuestionsOpen?: () => void) {
+  const questionsOpen = signal(false)
+  const fromQuestion = signal(false)
   const filter = questionFilter()
-  function open() {
-    onOpen?.()
-    visible.value = true
-  }
   function showSource(question: Question) {
-    visible.value = false
-    jump(question)
+    fromQuestion.value = true
+    pager.select(0)
+    chat.jump(question)
   }
   const list = UIColumn(() => {
     const open = filter.isOpen()
@@ -112,20 +113,35 @@ export function meetingTabs(read: () => Question[], jump: (question: Question) =
       },
     )) : [caption(open ? "Открытых вопросов нет." : "Решённых вопросов нет.")]
   }).style({ gap: 12, px: 16, pt: 12, pb: "comfort-bottom" })
+  const pager = UIPager(
+    UIScreen(chat.node).style({ bgColor: ink.bg }),
+    UIScreen(
+      filter.bar.style({ mx: 16 }),
+      UIScrollable(list).style({ flexGrow: 1, flexShrink: 1, flexBasis: 0 }).named("meeting-questions"),
+    ).style({ bgColor: ink.bg }),
+  ).style({ flexGrow: 1, flexShrink: 1, flexBasis: 0 })
+    .onSelect(index => {
+      questionsOpen.value = index === 1
+      if (questionsOpen.value) {
+        fromQuestion.value = false
+        onQuestionsOpen?.()
+      }
+    })
   return {
-    visible: () => visible.value,
-    close: () => { visible.value = false },
+    questionsOpen: () => questionsOpen.value,
+    fromQuestion: () => fromQuestion.value,
+    back(allowReturnToDialogue = true) {
+      if (fromQuestion.value) { pager.select(1); return true }
+      if (questionsOpen.value && allowReturnToDialogue) { pager.select(0); return true }
+      return false
+    },
     bar: UIRow(
-      smallButton("Диалог", () => { visible.value = false }, () => !visible.value)
+      smallButton("Диалог", () => pager.select(0), () => !questionsOpen.value)
         .style({ flexGrow: 1, flexBasis: 0 }).named("dialogue-tab"),
-      smallButton("Вопросы", open, () => visible.value)
+      smallButton("Вопросы", () => pager.select(1), () => questionsOpen.value)
         .style({ flexGrow: 1, flexBasis: 0 }).named("questions-tab"),
     ).style({ px: 16, pb: 5, gap: 6 }),
-    body: UIColumn(
-      filter.bar.style({ mx: 16 }),
-      UIScrollable(list).style({ flexGrow: 1, flexShrink: 1, flexBasis: 0 }),
-    )
-      .style({ flexGrow: 1, flexShrink: 1, flexBasis: 0, display: () => visible.value ? "flex" : "none" }),
+    pager,
   }
 }
 

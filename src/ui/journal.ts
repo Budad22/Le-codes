@@ -202,12 +202,14 @@ function showEntry(entry: Entry, edit: EditMeeting, startAt?: Question) {
   const writable = historyWritable()
   const answer = writable ? (question: Question) => editAnswer(entry.id, question) : undefined
   const chat = timeline(() => current.value, { startAt, selection: writable ? selection : undefined, editQuestion: answer })
-  const tabs = meetingTabs(() => current.value.questions, chat.jump, answer, () => { more.value = false })
+  const tabs = meetingTabs(chat, () => current.value.questions, answer, () => {
+    more.value = false
+    if (selection.isActive()) selection.clear()
+  })
   const back = () => {
     if (selection.isActive()) selection.clear()
     else if (more.value) more.value = false
-    else if (!startAt && tabs.visible()) tabs.close()
-    else Router.pop()
+    else if (!tabs.back(!startAt)) Router.pop()
   }
 
   function openProtocol() {
@@ -260,8 +262,7 @@ function showEntry(entry: Entry, edit: EditMeeting, startAt?: Question) {
       }),
     ).style({ $landscape: { flexDirection: "row", px: 12, pt: 5, pb: 4, gap: 8 } }),
     selection.toolbar,
-    tabs.body,
-    chat.node.style({ display: () => tabs.visible() ? "none" : "flex" }),
+    tabs.pager,
     UIColumn(
       demoRow("Папки заседания", () => {
         more.value = false
@@ -283,7 +284,7 @@ function showEntry(entry: Entry, edit: EditMeeting, startAt?: Question) {
       }).style({ justifyContent: "flex-start" }).named("delete-meeting"),
     ).style({ mx: 12, mb: 6, px: 12, py: 4, borderRadius: 12, bgColor: ink.surface,
       border: "1px solid " + ink.border,
-      display: () => more.value && !selection.isActive() && !tabs.visible() ? "flex" : "none" }),
+      display: () => more.value && !selection.isActive() && !tabs.questionsOpen() ? "flex" : "none" }),
     UIRow(
       writable ? smallButton("Править", () => edit(current.value), undefined, fontSize)
         .style(toolbarButton).named("edit-transcript") : null,
@@ -293,9 +294,10 @@ function showEntry(entry: Entry, edit: EditMeeting, startAt?: Question) {
       writable ? smallButton("Ещё", () => { more.value = !more.value }, () => more.value, fontSize)
         .style(toolbarButton).named("saved-meeting-more") : null,
     ).style({ px: 8, pt: 7, pb: "comfort-bottom", gap: 4,
-      display: () => selection.isActive() || tabs.visible() ? "none" : "flex",
+      display: () => selection.isActive() || tabs.questionsOpen() ? "none" : "flex",
       borderTop: "1px solid " + ink.border, $landscape: { pb: "max(safe-bottom, 6px)" } }),
-  ).style({ flexGrow: 1, flexShrink: 1, flexBasis: 0 }), back, startAt ? "К вопросам" : "Назад")
+  ).style({ flexGrow: 1, flexShrink: 1, flexBasis: 0 }), back,
+  () => startAt || tabs.fromQuestion() ? "К вопросам" : tabs.questionsOpen() ? "К диалогу" : "Назад")
 }
 
 function showFolder(folder: string, edit: EditMeeting, create: (folder: string) => void) {

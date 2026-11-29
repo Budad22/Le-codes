@@ -354,11 +354,14 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
   })
   const chat = timeline(() => ({ messages: messages.value, questions: questions.value, speakers: names.value }),
     { editMessage, editQuestion: answer, follow: true, selection })
-  const tabs = meetingTabs(() => questions.value, chat.jump, answer, () => input.blur())
+  const tabs = meetingTabs(chat, () => questions.value, answer, () => {
+    input.blur()
+    if (selection.isActive()) selection.clear()
+  })
 
   function back() {
     if (selection.isActive()) { selection.clear(); return }
-    if (tabs.visible()) { tabs.close(); return }
+    if (tabs.back()) return
     if (saveFailed.value && !persist()) return
     closed = true
     input.blur()
@@ -380,7 +383,7 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
         $landscape: { px: 0, py: 0, width: 152, justifyContent: "center" },
       }),
       UIColumn(
-        tabs.bar.style({ $landscape: { flexGrow: 1, flexBasis: 0, px: 0, pb: 0 } }),
+        tabs.bar.style({ $landscape: { flexBasis: "33%", px: 0, pb: 0 } }),
         UIRow(
           smallButton("Аудио", () => openAudio(), undefined, 13).style(topAction).named("open-audio-input"),
           audio.canDictate ? smallButton(() => audio.listening() ? "Стоп" : "Слушать", audio.toggleLive, undefined, 13)
@@ -402,8 +405,8 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
             }, folders.value)).named("compose-meeting-folders"),
           ], () => Router.pop()))).style(topAction).named("meeting-options"),
         ).style({
-          px: 8, gap: 4, display: () => tabs.visible() ? "none" : "flex",
-          $landscape: { px: 0, flexGrow: 2, flexBasis: 0 },
+          px: 8, gap: 4, display: () => tabs.questionsOpen() ? "none" : "flex",
+          $landscape: { px: 0, flexGrow: 1, flexBasis: 0 },
         }),
       ).style({
         display: () => selection.isActive() ? "none" : "flex",
@@ -414,10 +417,9 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
     UIColumn(() => messages.value.length ? [] : [
       smallButton("Открыть пример", showExamples).named("open-examples"),
     ]).style({ px: 16, pt: 7, alignItems: "flex-start",
-      display: () => tabs.visible() || landscapeKeyboard.value ? "none" : "flex",
+      display: () => tabs.questionsOpen() || landscapeKeyboard.value ? "none" : "flex",
     }),
-    tabs.body,
-    chat.node.style({ display: () => tabs.visible() ? "none" : "flex" }),
+    tabs.pager,
     UIColumn(() => {
       const status = feedback.value || audio.liveStatus()
       return status ? [caption(status)] : []
@@ -435,10 +437,11 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
       UIRow(input, smallButton("Отправить", () => send(), () => true).named("send-message"))
         .style({ gap: 6, alignItems: "flex-end", $landscape: { flexGrow: 1, flexBasis: 0, minWidth: 0 } }),
     ).style({ px: 12, pt: 6, pb: "comfort-bottom", gap: 5, borderTop: "1px solid " + ink.border,
-      display: () => selection.isActive() || tabs.visible() ? "none" : "flex",
+      display: () => selection.isActive() || tabs.questionsOpen() ? "none" : "flex",
       $landscape: { flexDirection: "row", alignItems: "flex-end", gap: 10, pb: "max(safe-bottom, 6px)" },
     }).named("message-composer"),
-  ).style({ flexGrow: 1, flexShrink: 1, flexBasis: 0 }), back).onOpen(() => {
+  ).style({ flexGrow: 1, flexShrink: 1, flexBasis: 0 }), back,
+  () => tabs.fromQuestion() ? "К вопросам" : tabs.questionsOpen() ? "К диалогу" : "Назад").onOpen(() => {
     if (!showAudio) return
     showAudio = false
     setTimeout(() => openAudio(), 0)
