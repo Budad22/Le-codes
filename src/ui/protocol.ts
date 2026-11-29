@@ -63,7 +63,7 @@ export function protocolScreen(
   }
   const generated = signal<{ messages: Message[]; review: ModelReview } | null>(null)
   const pending = signal(false)
-  const recapFailed = signal(false)
+  const localNotice = signal("")
   const checking = signal(false)
   const analysisStatus = signal("")
   const exampleRecap = computed(() => analyzeExample(dialogueForReview(read().messages), 1))
@@ -76,7 +76,7 @@ export function protocolScreen(
     const ready = exampleRecap.value ?? (cached?.messages === data.messages ? cached.review : undefined)
     if (ready) return ready
     if (data.summaryVersion === modelRecapVersion && data.summary) return data
-    if (!recapFailed.value) return
+    if (!localNotice.value) return
     if (data.summaryVersion === hearingSummaryVersion && data.summary && data.summaryPoints?.length) return data
     return localRecap.value
   })
@@ -86,7 +86,9 @@ export function protocolScreen(
     if (closed || pending.value || !data.messages.length || exampleRecap.value ||
       (data.summaryVersion === modelRecapVersion && data.summary) || generated.value?.messages === data.messages) return
     const active = () => !closed && read().messages === data.messages
-    recapFailed.value = false
+    const failureNotice = localNotice.value
+      ? "Не удалось обновить пересказ. Сохранён вариант с устройства."
+      : "Пересказ составлен на устройстве."
     pending.value = true
     try {
       const result = await reviewWithModel(data.messages, active)
@@ -104,7 +106,10 @@ export function protocolScreen(
         const review = { ...result, questions: [...local, ...modelQuestions] }
         generated.value = { messages: data.messages, review }
         saveRecap(review)
-      } else recapFailed.value = true
+        localNotice.value = ""
+      } else localNotice.value = failureNotice
+    } catch {
+      if (active()) localNotice.value = failureNotice
     } finally {
       pending.value = false
     }
@@ -189,20 +194,24 @@ export function protocolScreen(
       p: 15, gap: 13, borderRadius: 12, bgColor: ink.surface, border: "1px solid " + ink.border,
       $landscape: { py: 8, gap: 6 },
     }).named("hearing-summary"),
-    UIColumn(() => recapFailed.value && !checking.value ? [
-      caption("Пересказ составлен на устройстве."),
-      smallButton("Повторить пересказ", () => { void prepareProtocol() })
-        .style({ alignSelf: "flex-start" }).named("retry-hearing-recap"),
-    ] : []).style({ gap: 5 }),
+    UIColumn(
+      UIText(() => localNotice.value).style({ color: ink.textMuted, fontSize: 14, lineHeight: "1.43em",
+        display: () => pending.value ? "none" : "flex" }),
+      writingStatus(() => localNotice.value && pending.value ? "Обновляем пересказ…" : ""),
+      smallButton("Повторить пересказ", () => { void runRecap() }).style({
+        alignSelf: "flex-start", display: () => pending.value || checking.value ? "none" : "flex",
+      }).named("retry-hearing-recap"),
+    ).style({ gap: 5, display: () => localNotice.value ? "flex" : "none" }),
     sectionTitle("Вопросы для уточнения"),
     UIColumn(() => {
-      const busy = checking.value || pending.value
       const questions = read().questions.filter(isOpenQuestion)
       const cards = questions.map(question => questionCard(
         question, () => openSources(read, question), answer ? () => answer(question) : undefined,
         { sourceName: "protocol-question-source", editName: "protocol-answer" },
       ))
-      return cards.length || busy || analysisStatus.value ? cards : [caption("Открытых вопросов нет.")]
+      if (cards.length) return cards
+      const busy = checking.value || (pending.value && !localNotice.value)
+      return busy || analysisStatus.value ? [] : [caption("Открытых вопросов нет.")]
     }).style({ gap: 10 }),
   ], back, { fullWidth: true }).onOpen(() => {
     if (!opened) {
