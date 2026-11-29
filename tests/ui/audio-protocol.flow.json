@@ -1,5 +1,5 @@
 {
-  "name": "Review a fresh audio draft, edit the speakers and apply it to the protocol",
+  "name": "Review and apply two audio files in the same hearing",
   "fixtures": {
     "https://asr.example.test/v1/transcriptions/cccccccccccccccccccccccccccccccc": {
       "status": 200,
@@ -153,8 +153,24 @@
       }
     },
     {
-      "tap": "screen-back"
+      "tap": "transcribe-next-audio",
+      "expect": { "text": "Выбрать аудиофайл", "notText": "witness-motion.mp3" }
     },
+    {
+      "pick": "../fixtures/audio/document-review.mp3",
+      "tap": "import-audio",
+      "expect": { "text": "Черновик расшифровки", "notText": "По журналу." },
+      "timeout": 10000
+    },
+    { "tap": "message-draft-3", "expect": { "text": "Правка реплики" } },
+    { "type": "draft-message-text", "text": "Из второй записи уточнили дату." },
+    { "tap": "save-draft-message", "expect": { "text": "Из второй записи уточнили дату." } },
+    { "tap": "apply-transcript-draft", "expect": { "text": "Краткий протокол" } },
+    {
+      "tap": "screen-back",
+      "expect": { "text": "Из второй записи уточнили дату." }
+    },
+    { "scroll": "dialogue", "by": -1600, "expect": { "text": "По журналу." } },
     {
       "tap": "screen-back"
     },
@@ -169,7 +185,7 @@
     },
     {
       "expect": {
-        "text": "Какое время подтверждает источник?"
+        "text": "Краткий протокол"
       },
       "tap": "saved-protocol"
     }

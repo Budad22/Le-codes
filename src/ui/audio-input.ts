@@ -62,7 +62,6 @@ export function audioInput(
   })
   const existing = readTranscriptInput(meetingId)
   const audio = signal<File | null>(existing?.file ?? null)
-  const transcribed = signal(false)
   const draft = signal<Message[]>(existing?.draft ?? [])
   const playing = signal(false)
   let player: AudioPlayer | undefined
@@ -96,8 +95,8 @@ export function audioInput(
   }
 
   function selectInput(file: File) {
+    resumePending = false
     audio.value = file
-    transcribed.value = false
     draft.value = []
     setTranscriptInput(meetingId, { file })
   }
@@ -114,21 +113,20 @@ export function audioInput(
     openTranscriptionSettings(connection.value, value => {
       connection.value = value
       preferServer.value = !!value
-      if (value && audio.value && !transcribed.value && !draft.value.length) resumePending = true
+      resumePending = !!value && !!audio.value && !draft.value.length
     })
   }
 
   function updateDraft(next: Message[]) {
     const file = audio.value
-    if (!file || transcribed.value) return
+    if (!file) return
     draft.value = next
     setTranscriptInput(meetingId, { file, draft: next })
   }
 
   function applyDraft(save: (messages: readonly Message[]) => boolean) {
-    const file = audio.value
-    if (!file || !draft.value.length || !save(draft.value)) return false
-    transcribed.value = true
+    if (!audio.value || !draft.value.length || !save(draft.value)) return false
+    resumePending = false
     draft.value = []
     audio.value = null
     status.value = ""
@@ -254,7 +252,7 @@ export function audioInput(
 
   async function analyzeAudio() {
     const file = audio.value
-    if (!file || transcribed.value || draft.value.length || state.value !== "idle") return
+    if (!file || draft.value.length || state.value !== "idle") return
     const operation = ++version
     stopPlayback()
     state.value = "busy"
@@ -360,7 +358,7 @@ export function audioInput(
         localSpeechAvailable && (!devSpeech() || useServer()) ? demoRow("Распознавать на устройстве", () => {
           devSpeechApproved.value = true
           preferServer.value = false
-          if (audio.value && !transcribed.value) void analyzeAudio()
+          if (audio.value) void analyzeAudio()
         }).named("enable-local-speech") : null,
         useServer() ? caption("Запись отправляется на выбранный сервер.") : devSpeech() ? caption("Распознавание на устройстве.")
           : caption("Для расшифровки запись отправляется на сервер команды."),
@@ -387,9 +385,8 @@ export function audioInput(
           file ? caption(file.name) : null,
           file ? demoRow(playing.value ? "Остановить" : "Прослушать", () => play(file)) : null,
           draft.value.length ? action("Открыть черновик", openDraft).named("open-transcript-draft")
-            : file && !transcribed.value
+            : file
               ? demoRow("Расшифровать", () => { void analyzeAudio() }).named("retry-transcription") : null,
-          transcribed.value ? caption("Текст добавлен к репликам.") : null,
         ]
       }
     }),

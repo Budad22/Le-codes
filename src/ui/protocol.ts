@@ -41,6 +41,7 @@ export function protocolScreen(
   answer: ((question: Question) => void) | undefined,
   saveRecap: (text: string) => void,
   saveQuestions: (questions: Question[]) => boolean,
+  openNextAudio?: () => void,
 ) {
   let closed = false
   const back = () => {
@@ -123,9 +124,15 @@ export function protocolScreen(
   return page([
     heading("Краткий протокол", 33)
       .style({ fontSize: "clamp(22px, 9.5vw, 33px)", textWrap: "nowrap" }).named("protocol-title"),
-    answer ? UIColumn(
-      smallButton(() => checking.value ? "Ищем несовпадения…" : "Найти несовпадения",
-        () => { void runAnalysis() }).style({ alignSelf: "flex-start" }).named("find-hearing-disagreements"),
+    answer || openNextAudio ? UIColumn(
+      UIRow(
+        openNextAudio ? smallButton("Расшифровать ещё", () => {
+          closed = true
+          openNextAudio()
+        }).named("transcribe-next-audio") : null,
+        answer ? smallButton(() => checking.value ? "Ищем несовпадения…" : "Найти несовпадения",
+          () => { void runAnalysis() }).named("find-hearing-disagreements") : null,
+      ).style({ gap: 6, flexWrap: "wrap" }),
       UIColumn(() => analysisStatus.value ? [caption(analysisStatus.value)] : []),
     ).style({ gap: 5 }) : null,
     UIColumn(() => pending.value ? [caption("Готовим пересказ всего диалога…")] : []),

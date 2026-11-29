@@ -118,7 +118,7 @@ function compose(initial?: Entry, processing?: MeetingProcessing, sourceFolder?:
       if (!audio.applyDraft(draft => saveReview([
         ...messages.value, ...draft.map(item => ({ ...item, id: nextId() })),
       ], revision + 1))) return false
-      Router.replace(protocolScreen(readProtocol, answer, saveModelRecap, saveQuestions))
+      Router.replace(protocolScreen(readProtocol, answer, saveModelRecap, saveQuestions, () => openAudio(true)))
       return true
     }, () => openAudio(true)))
   }

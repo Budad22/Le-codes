@@ -10,8 +10,17 @@ function rpcError(error: unknown): Error {
   return new Error(typeof status === "number" ? messages[status] ?? "server_unavailable" : "server_unavailable")
 }
 
+let previousTranscription = Promise.resolve()
+
 export const contestTranscribe: TranscribeAudioFile = async (file, active = () => true) => {
   if (file.size > 10 * 1024 * 1024) throw new Error("audio_too_large_contest")
+  // The queue accepts one pending job per device. Wait for a cancelled upload to be released.
+  const job = previousTranscription.then(() => active() ? transcribeRecording(file, active) : [])
+  previousTranscription = job.then(() => undefined, () => undefined)
+  return job
+}
+
+async function transcribeRecording(file: File, active: () => boolean) {
   const key = Date.now().toString(36) + "-" + Math.random().toString(36).slice(2)
   let id: number
   try { id = await queueRecognition(file, key) }
@@ -29,11 +38,12 @@ export const contestTranscribe: TranscribeAudioFile = async (file, active = () =
         }
         throw rpcError(error)
       }
+      if (!active()) return []
       if (job.state === "done") return decodeTurns(JSON.parse(job.result))
       if (job.state === "failed") throw new Error(job.error)
       await new Promise<void>(done => { setTimeout(done, 2000) })
     }
     if (!active()) return []
     throw new Error("transcription_timeout")
-  } finally { void releaseRecognition(id).catch(() => {}) }
+  } finally { await releaseRecognition(id).catch(() => {}) }
 }
