@@ -106,17 +106,19 @@ function deleteButton(text: string, click: () => void, fontSize = 14) {
       $pressed: { opacity: 0.65 } }).onClick(click)
 }
 
-function confirmDeletion(title: string, detail: string, remove: () => void, withMeetings?: () => void) {
+function confirmDeletion(title: string, detail: string, remove: () => void,
+  { withMeetings, clearContents }: { withMeetings?: () => void; clearContents?: boolean } = {}) {
   const error = signal("")
   function confirm(removeItems: () => void) {
     try { removeItems() }
     catch { error.value = "Не удалось удалить."; return }
-    Router.pop(-2)
+    if (clearContents) Router.pop()
+    else Router.pop(-2)
   }
   Router.push(page([
     heading(title, 31),
     caption(detail),
-    action(withMeetings ? "Удалить только папку" : "Удалить", () => confirm(remove))
+    action(clearContents ? "Очистить" : withMeetings ? "Удалить только папку" : "Удалить", () => confirm(remove))
       .style({ bgColor: withMeetings ? ink.accent : ink.danger }).named("confirm-delete"),
     withMeetings ? UIColumn(
       caption("При удалении вместе с папкой заседания и их вопросы исчезнут и из других папок."),
@@ -339,6 +341,7 @@ function showEntry(entry: Entry, edit: EditMeeting, startAt?: Question) {
 }
 
 function showFolder(folder: string, edit: EditMeeting, create: (folder: string) => void) {
+  const hasMeetings = () => Boolean(folders.value.get(folder)?.length)
   function removeFolder(withMeetings: boolean) {
     const current = journal.value
     update({
@@ -363,14 +366,24 @@ function showFolder(folder: string, edit: EditMeeting, create: (folder: string) 
       ]
     }).style({ gap: 8 }),
     folder && historyWritable() ? deleteButton("Удалить папку", () => {
-      const hasMeetings = Boolean(folders.value.get(folder)?.length)
       confirmDeletion(
         "Удалить папку?",
-        hasMeetings ? "Если удалить только папку, заседания останутся в журнале." : "«" + folder + "»",
+        hasMeetings() ? "Если удалить только папку, заседания останутся в журнале." : "«" + folder + "»",
         () => removeFolder(false),
-        hasMeetings ? () => removeFolder(true) : undefined,
+        { withMeetings: hasMeetings() ? () => removeFolder(true) : undefined },
       )
     }).named("delete-folder") : null,
+    !folder && historyWritable() ? deleteButton("Очистить", () => {
+      if (!hasMeetings()) return
+      confirmDeletion(
+        "Очистить «Без папки»?",
+        "Все заседания из этого раздела будут удалены вместе с репликами, вопросами и прикреплёнными файлами.",
+        () => update({ ...journal.value, entries: journal.value.entries.filter(entry => entry.folders.length > 0) }),
+        { clearContents: true },
+      )
+    }).named("clear-unfiled").style({
+      opacity: () => hasMeetings() ? 1 : 0.45, pointerEvents: () => hasMeetings() ? "all" : "none",
+    }) : null,
   ], () => Router.pop())
 }
 
