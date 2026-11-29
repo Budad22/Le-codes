@@ -77,7 +77,9 @@ export function demoRow(label: string, click: () => void) {
 
 export function frame(content: UINodeChild, back?: () => void, backLabel: string | (() => string) = "Назад") {
   const label = typeof backLabel === "string" ? "‹ " + backLabel : () => "‹ " + backLabel()
-  const header = UIRow(
+  const safeSides = { pl: "safe-left", pr: "safe-right" } as const
+  const landscapeContent = { maxWidth: 920 }
+  const header = UIColumn(UIRow(
     logomark(37).style({ $landscape: { width: 29, height: 29, borderRadius: 7 } }),
     UIText("СудПом").style({ fontFamily: display, fontWeight: 600, fontSize: 19,
       lineHeight: "1.12em", flexGrow: 1, flexShrink: 1, color: ink.onAccent }),
@@ -85,14 +87,21 @@ export function frame(content: UINodeChild, back?: () => void, backLabel: string
       .style({ minHeight: 48, px: 8, $pressed: { opacity: 0.68, duration: 110 } })
       .onClick(back).named("screen-back") : null,
   ).style({
+    width: "100%",
     px: "comfort-x", pt: "comfort-top", pb: 11, minHeight: 58, gap: 10, alignItems: "center",
+    $landscape: { ...landscapeContent, minHeight: 48, pt: "safe-top", pb: 0 },
+  })).style({
+    width: "100%", maxWidth: 680, alignItems: "center",
     bgColor: ink.text,
-    $landscape: { minHeight: 48, pt: "safe-top", pb: 0 },
-  })
-  const screen = UIScreen(UIColumn(header, content).style({
+    $landscape: { maxWidth: "100%", ...safeSides },
+  }).named("app-header")
+  const body = UIColumn(UIColumn(content).style({
     width: "100%", maxWidth: 680, flexGrow: 1, flexShrink: 1,
-    $landscape: { maxWidth: 920 },
-  })).style({ bgColor: ink.bg, alignItems: "center", $landscape: { pl: "safe-left", pr: "safe-right" } })
+    $landscape: landscapeContent,
+  })).style({
+    width: "100%", flexGrow: 1, flexShrink: 1, flexBasis: 0, alignItems: "center", $landscape: safeSides,
+  })
+  const screen = UIScreen(header, body).style({ bgColor: ink.bg, alignItems: "center" })
   return back ? screen.onBackPressed(back) : screen
 }
 
