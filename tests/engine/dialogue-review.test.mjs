@@ -133,3 +133,25 @@ test("the summary rejects citations to missing or unrelated-number sources", asy
   await assert.rejects(reviewDialogue(source, async () => output("Поступление 6 коробок подтвердили.", [2])),
     /Invalid summary sources/u)
 })
+
+test("distant statements on separate topics receive separate evidence links", async () => {
+  const source = [
+    { id: 1, speakerId: "А", text: "Подлинник акта нашли в архиве." },
+    { id: 67, speakerId: "Б", text: "Надо проверить акт приёмки, не сходится количество коробок." },
+    { id: 133, speakerId: "А", text: "Завтра передадут ключ от склада." },
+  ]
+  let attempts = 0
+  const review = await reviewDialogue(source, async () => {
+    if (++attempts === 1) return output("В архиве хранился оригинал акта. Сверят приёмку и передадут ключ.", [1, 67, 133])
+    return JSON.stringify({
+      points: [
+        { text: "В архиве нашли подлинный акт.", turnIds: [1] },
+        { text: "Из-за расхождения в количестве коробок проверят акт приёмки.", turnIds: [67] },
+        { text: "Передача ключа от склада назначена на завтра.", turnIds: [133] },
+      ],
+      questions: [{ text: "Сколько коробок указано в акте приёмки?", turnIds: [67] }],
+    })
+  })
+  assert.equal(attempts, 2)
+  assert.deepEqual(review.summaryPoints.map(point => point.turnIds), [[1], [67], [133]])
+})
