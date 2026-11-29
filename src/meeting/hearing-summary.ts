@@ -1,4 +1,5 @@
 import type { Turn } from "../contracts/meeting-engine"
+import { hasLaterAnswer } from "./later-answer.ts"
 
 type Point = { text: string; ids: readonly string[] }
 type Section = "Обсуждение" | "Решения" | "Что уточнить"
@@ -40,10 +41,9 @@ const greeting = /^(?:здравствуйте|добрый (?:день|вече
 const filler = /^(?:да|нет|угу|ага|хорошо|понятно|ясно|спасибо|не знаю|согласен|согласна)[.!?…\s]*$/iu
 const briefAnswer = /^(?:да|нет)[.!…]*$/iu
 const correction = /^(?:я\s+)?(?:оговорился|оговорилась|поправлюсь)[,.!…\s]+/iu
-const preference = /^(?:я\s+)?(?:хочу|хотел[аи]?\s+бы|предлагаю|давайте|давай)\s+([^.!?…]+?)\s*[.!…]*$/iu
+const preference = /^(?:(?:я|мне)\s+)?(?:хочу|(?:бы\s+)?предпоч[её]л[а]?|предпочитаю|удобнее|лучше|хотел[аи]?\s+бы|бы\s+хотел[аи]?|предлагаю|давайте|давай)\s+([^.!?…]+?)\s*[.!…]*$/iu
 const food = /(?<!\p{L})(?:пицц|ролл|суши|суп|паст[ау]|бургер|лапш|салат|пельмен|шаурм|сэндвич|обед|ужин|завтрак|бутерброд)\p{L}*(?!\p{L})/iu
 const sharedAction = /^(?:встретиться|созвониться|перенести|начать|выехать|пойти|поехать|собраться)\s+/iu
-const settled = /^(?:мы\s+)?(?:решили|договорились|согласовали|тогда (?:бер[её]м|закажем)|каждому сво[её]|каждый сам)(?=[,.:!\s]|$)/iu
 
 function readPreference(text: string) {
   const phrase = text.trim().replace(/^а\s+я\s+/iu, "я ").replace(/^(я\s+)?(?:ну[,]?\s+)?хоч\s+у\s*/iu, "$1хочу ")
@@ -52,24 +52,26 @@ function readPreference(text: string) {
 
 export function findOpenChoices(turns: readonly Turn[]) {
   const choices: { turnIds: readonly [string, string]; summary: string; question: string }[] = []
-  for (let index = 1; index < turns.length; index++) {
-    const left = turns[index - 1], right = turns[index]
-    if (!left.speakerId || !right.speakerId || left.speakerId === right.speakerId) continue
-    const first = readPreference(left.text)
-    const second = readPreference(right.text) ?? (first && food.test(first)
-      ? /^а я\s+[-—–]?\s*([\p{L}-]+)[.!…]*$/iu.exec(right.text.trim())?.[1] : undefined)
-    if (!first || !second || first.toLowerCase() === second.toLowerCase()) continue
-    const meal = food.test(first) && food.test(second)
-    const action = sharedAction.exec(first)?.[0].toLowerCase()
-    if (!meal && (!action || sharedAction.exec(second)?.[0].toLowerCase() !== action)) continue
-    if (turns.slice(index + 1, index + 5).some(({ text }) => settled.test(text.trim()) || agreement.test(text.trim()))) continue
+  const previous = new Map<string, { turn: Turn; preference: string }>()
+  for (const right of turns) {
+    const second = readPreference(right.text) ?? /^а я\s+[-—–]?\s*([\p{L}-]+)[.!…]*$/iu.exec(right.text.trim())?.[1]
+    if (!right.speakerId || !second) continue
+    const meal = food.test(second)
+    const topic = meal ? "еда" : sharedAction.exec(second)?.[0].toLowerCase()
+    if (!topic) continue
+    const earlier = previous.get(topic)
+    previous.set(topic, { turn: right, preference: second })
+    if (!earlier || earlier.turn.speakerId === right.speakerId || earlier.preference.toLowerCase() === second.toLowerCase()) continue
+    const { turn: left, preference: first } = earlier
+    const question = meal ? "Что в итоге закажут участники?" : "Какой вариант выберут участники?"
+    if (hasLaterAnswer(turns, [left.id, right.id], question)) continue
     choices.push({
       turnIds: [left.id, right.id],
       summary: meal ? "Участники хотят поесть. Один хочет " + first + ", другой — " + second + "."
         : "Участники обсуждали два варианта: " + first + " или " + second + ".",
-      question: meal ? "Что в итоге закажут участники?" : "Какой вариант выберут участники?",
+      question,
     })
-    index++
+    previous.delete(topic)
   }
   return choices
 }
@@ -149,7 +151,9 @@ export function summarizeHearing(turns: readonly Turn[], conflicts: readonly Poi
       if (text.endsWith("?")) {
         const reply = next?.sentences[0]
         const tentative = next?.sentences.some(part => /(?:не помню|не могу|не знаю|не обещаю|не уверен|если)/iu.test(part))
-        if (!reply || reply.endsWith("?") || tentative) add("Что уточнить", shortStatement(text), [turn.id])
+        if ((!reply || reply.endsWith("?") || tentative) && !hasLaterAnswer(turns, [turn.id], text)) {
+          add("Что уточнить", shortStatement(text), [turn.id])
+        }
         continue
       }
       if (!qualifiedDecision.test(text) && !reservation.test(sentences[index + 1] ?? "")) {

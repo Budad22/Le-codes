@@ -86,6 +86,24 @@ const explicitDecision = /^(?:подтверждаю|соглас(?:ен|на|н
 const remainingCondition = /(?<!\p{L})(?:если|при условии|возможно|но)(?!\p{L})|\?/iu
 const planQuestion = /^(?:когда|в какой день|какой вариант|(?:принят[аоы]?|подтвержд[её]н[аоы]?|согласован[аоы]?|смож\p{L}*|буд(?:ет|ут))\s+ли)(?!\p{L})/iu
 const scheduleDays = /(?<!\p{L})(?:понедельник|вторник|сред[ау]|четверг|пятниц[ау]|суббот[ау]|воскресенье|сегодня|завтра|послезавтра)(?!\p{L})/giu
+const pendingDecision = /пока не (?:реш|определ|выбр|установ|соглас)|ещ[её] не (?:реш|определ|выбр|установ|соглас)/iu
+
+function pendingChoices(dialogue) {
+  const choices = []
+  for (const [index, turn] of dialogue.entries()) {
+    if (!pendingDecision.test(turn.text)) continue
+    const topics = planTopics(turn.text).terms
+    const ask = dialogue.slice(0, index).reverse().find(previous =>
+      previous.text.includes("?") && planTopics(previous.text).terms.some(word => topics.includes(word)))
+    if (!ask) continue
+    const subject = planTopics(ask.text).terms.filter(word => topics.includes(word))
+    const answer = dialogue.slice(index + 1).find(reply => explicitDecision.test(reply.text) &&
+      !remainingCondition.test(reply.text) && !openTask.test(reply.text) &&
+      planTopics(reply.text).terms.some(word => subject.includes(word)))
+    choices.push({ ask, turn, answer })
+  }
+  return choices
+}
 
 function conflictingWeekdays(turns) {
   if (turns.length !== 2 || turns[0].speakerId !== turns[1].speakerId ||
@@ -213,6 +231,19 @@ export async function reviewDialogue(turns, complete) {
     reports = combined
   }
   let { points, questions } = reports[0]
+  const choices = pendingChoices(dialogue)
+  const decisions = choices.filter(choice => choice.answer)
+  if (decisions.length && JSON.stringify(dialogue).length <= windowChars &&
+      points.some(point => /не определили|не решили|оста[её]тся открытым/iu.test(point.text) &&
+        decisions.some(({ answer }) => point.turnIds.includes(answer.id)))) {
+    try {
+      const updated = await review({ turns: dialogue }, dialogue,
+        "Перескажи разговор с учётом окончательного решения. Укажи, чем завершилась каждая обсуждаемая тема. " +
+        "Дай точный ответ в пересказе. Не называй решённый вопрос открытым и не спрашивай дополнительных подробностей, которых никто не запрашивал.")
+      points = updated.points
+      questions = updated.questions
+    } catch { /* Keep the first cited recap if the second request fails. */ }
+  }
   const confirmations = dialogue.flatMap(turn => [...sentences.segment(turn.text)].flatMap(({ segment }) => {
     const text = segment.trim()
     return explicitDecision.test(text) && !remainingCondition.test(text)
@@ -234,6 +265,14 @@ export async function reviewDialogue(turns, complete) {
         .filter(question => unanswered(question) && question.turnIds.some(id => focus.includes(id))).slice(0, 1)
     } catch {
       // Preserve the verified summary if the additional question check is unavailable.
+    }
+  }
+  for (const { ask, turn, answer } of choices) {
+    const anchors = [ask.id, turn.id]
+    if (answer) {
+      questions = questions.filter(question => !question.turnIds.every(id => anchors.includes(id) || id === answer.id))
+    } else if (questions.length < 4 && !questions.some(question => question.turnIds.some(id => anchors.includes(id)))) {
+      questions.push({ text: ask.text, turnIds: anchors })
     }
   }
   return { summary: points.map(point => point.text).join("\n"), summaryPoints: points, questions }

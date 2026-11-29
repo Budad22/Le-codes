@@ -3,8 +3,9 @@ import type { Message, Question } from "./dialogue"
 import { dialogueForReview } from "./dialogue"
 
 import { findOpenChoices, summarizeHearing } from "./hearing-summary"
+import { expensePurpose, hasLaterAnswer, questionKind, topicWords } from "./later-answer"
 
-export const hearingSummaryVersion = 6
+export const hearingSummaryVersion = 7
 const uncertain = /(?:не помню|не уверен|не могу (?:сказать|вспомнить|подтвердить)|не удалось (?:установить|подтвердить)|(?:нужно|надо|предстоит) (?:проверить|уточнить|сверить)|возможно|показалось|оспарива|возража|противореч|не соглас)/iu
 const ignored = new Set(["сегодня", "заседание", "утверждает", "сказал", "сообщил", "однако", "проверя", "просматрива", "который"])
 
@@ -77,6 +78,7 @@ function reviewRows(turns: readonly Turn[]) {
 }
 
 function findConflicts(rows: ReturnType<typeof reviewRows>) {
+  const turns = rows.map(row => row.turn)
   const conflicts: { text: string; ids: readonly string[] }[] = []
   const questions: Analysis["questions"][number][] = []
   const covered = new Set<string>()
@@ -95,48 +97,82 @@ function findConflicts(rows: ReturnType<typeof reviewRows>) {
         earlierDays.set(key, row)
       }
     }
-    const neighbor = nearby.find(other =>
-      !covered.has(other.turn.id) && [...row.terms].filter(term => other.terms.has(term)).length >= 2
-      && row.values.some((values, type) => values.length === 1 && other.values[type].length === 1
-        && values[0] !== other.values[type][0] && (facts[type].type !== "День" || (assertsDay(other.turn) && assertsDay(row.turn)))))
-    if (!neighbor || covered.has(row.turn.id)) continue
-    const type = row.values.findIndex((values, i) => values.length === 1 && neighbor.values[i].length === 1
-      && values[0] !== neighbor.values[i][0] && (facts[i].type !== "День" || (assertsDay(neighbor.turn) && assertsDay(row.turn))))
+    if (covered.has(row.turn.id)) continue
+    let type = -1
+    const neighbor = nearby.find(other => {
+      if (covered.has(other.turn.id) || [...row.terms].filter(term => other.terms.has(term)).length < 2) return false
+      type = row.values.findIndex((values, i) => {
+        if (values.length !== 1 || other.values[i].length !== 1 || values[0] === other.values[i][0]) return false
+        if (facts[i].type === "День") return assertsDay(other.turn) && assertsDay(row.turn)
+        if (facts[i].type !== "Сумма") return true
+        const purpose = expensePurpose(row.turn.text)
+        const otherPurpose = expensePurpose(other.turn.text)
+        return !purpose || !otherPurpose || purpose === otherPurpose
+      })
+      return type >= 0
+    })
+    if (!neighbor) continue
     const turnIds = [neighbor.turn.id, row.turn.id] as const
     const fact = facts[type]
     const values = [neighbor.turn, row.turn].map(turn => Array.from(turn.text.matchAll(fact.pattern))[0][0])
     const description = fact.type === "Время" ? "Время требует сверки."
       : fact.type === "Дата" || fact.type === "День" ? "Дата требует сверки." : "Сумма требует сверки."
-    conflicts.push({ ids: turnIds, text: description + " В записи указаны " + values.join(" и ") + "." })
     const material = neighbor.turn.text + " " + row.turn.text
     const question = fact.type === "День" && /получ/iu.test(material) && /документ/iu.test(material)
       ? "В какой день были получены документы?" : fact.question
-    questions.push({ turnIds, topic: fact.type, question })
     covered.add(neighbor.turn.id)
     covered.add(row.turn.id)
+    if (hasLaterAnswer(turns, turnIds, question)) continue
+    conflicts.push({ ids: turnIds, text: description + " В записи указаны " + values.join(" и ") + "." })
+    questions.push({ turnIds, topic: fact.type, question })
   }
 
-  for (const [index, row] of rows.entries()) {
+  let groupClaim: (typeof rows)[number] | undefined
+  for (const row of rows) {
     if (questions.length === 6) break
-    const previous = rows[index - 1]
-    if (!previous || covered.has(row.turn.id) || covered.has(previous.turn.id)) continue
-    if (!previous.turn.speakerId || !row.turn.speakerId || previous.turn.speakerId === row.turn.speakerId) continue
-    const group = /(?:с|у)\s+(?:вас|нас|них)\s+(?:двоих|троих|четверых|всех)/iu.test(previous.turn.text)
+    if (covered.has(row.turn.id)) continue
+    if (/(?:с|у)\s+(?:вас|нас|них)\s+(?:двоих|троих|четверых|всех)/iu.test(row.turn.text)) {
+      groupClaim = row
+      continue
+    }
+    if (!groupClaim?.turn.speakerId || !row.turn.speakerId || groupClaim.turn.speakerId === row.turn.speakerId) continue
     const single = /(?:с|у)\s+(?:него|неё|одного|одной)(?=[\s,.!?]|$)/iu.test(row.turn.text)
       && /только/iu.test(row.turn.text)
-    const amountAsked = /^(?:(?:а|и|ну|примерно)\s+)*(?:на\s*сколько|сколько|(?:какая|какую) сумм)/iu.test(previous.turn.text.trim())
-    const topUp = /пополн/iu.test(previous.turn.text)
-    const variable = /^(?:(?:ну|да|всегда|каждый день|каждый раз)[,\s]+)*(?:по[-\s]разному|разные суммы|сумм[аы] (?:разн\p{L}*|менял\p{L}*))[.!…\s]*$/iu.test(row.turn.text.trim())
-    const turnIds = [previous.turn.id, row.turn.id] as const
-    if (amountAsked && topUp && variable) {
-      const daily = /каждый день|ежедневн|в день/iu.test(previous.turn.text)
-      questions.push({ turnIds, topic: "Сумма", question: daily
-        ? "Как менялась сумма ежедневных пополнений?" : "Какими были суммы пополнений?" })
-    } else if (group && single && /аккаунт/iu.test(previous.turn.text + " " + row.turn.text)) {
-      questions.push({ turnIds, topic: "Аккаунты", question: "Чьи аккаунты учитывались в пополнениях?" })
-    } else continue
-    covered.add(previous.turn.id)
+    if (!single || !/аккаунт/iu.test(groupClaim.turn.text + " " + row.turn.text)) continue
+    const turnIds = [groupClaim.turn.id, row.turn.id] as const
+    const question = "Чьи аккаунты учитывались в пополнениях?"
+    if (!hasLaterAnswer(turns, turnIds, question)) questions.push({ turnIds, topic: "Аккаунты", question })
+    covered.add(groupClaim.turn.id)
     covered.add(row.turn.id)
+    groupClaim = undefined
+  }
+
+  // Match an information request with uncertainty about the same subject, even across a digression.
+  const pending: number[] = []
+  for (const [index, turn] of turns.entries()) {
+    if (turn.text.includes("?")) {
+      if (!covered.has(turn.id) && questionKind(turn.text)) pending.push(index)
+      continue
+    }
+    if (!pending.length || questions.length >= 6 || covered.has(turn.id)) continue
+    const vague = /по[-\s]разному|зависит|разные суммы|менял[аи]сь|не (?:знаю|знаем|помню|решили|скажу)|точн\p{L}* сумм\p{L}* нет/iu.test(turn.text)
+    if (!vague) continue
+    const words = topicWords(turn.text)
+    const overlaps = (i: number) => [...topicWords(turns[i].text)].some(term => words.has(term))
+    const eligible = pending.filter(i => turns[i].speakerId !== turn.speakerId || overlaps(i))
+    const source = eligible.slice().reverse().find(overlaps) ?? eligible.find(i => i === index - 1)
+      ?? (eligible.length === 1 && /^(?:всегда |каждый раз )?по[-\s]разному[.! ]*$/iu.test(turn.text.trim()) ? eligible[0] : undefined)
+    if (source === undefined) continue
+    const ask = turns[source]
+    const kind = questionKind(ask.text)
+    pending.splice(pending.indexOf(source), 1)
+    const ids = [ask.id, turn.id] as const
+    const topUp = kind === "amount" && /пополн|вносил|зачисл/iu.test(ask.text)
+    const daily = /каждый день|ежедневн|в день/iu.test(ask.text)
+    const question = topUp ? (daily ? "Как менялась сумма ежедневных пополнений?" : "Какими были суммы пополнений?") : ask.text.trim()
+    covered.add(ask.id)
+    covered.add(turn.id)
+    if (!hasLaterAnswer(turns, ids, question)) questions.push({ turnIds: ids, question, topic: kind === "amount" ? "Сумма" : "Уточнение" })
   }
 
   return { conflicts, questions, covered }
@@ -159,7 +195,10 @@ export function linkedHearingQuestions(turns: readonly Turn[]) {
 }
 
 export function refreshChatQuestions(messages: Message[], previous: Question[]) {
-  const evidence = linkedHearingQuestions(dialogueForReview(messages))
+  const turns = dialogueForReview(messages)
+  previous = previous.filter(item => !item.id.startsWith("analysis-") || item.note || item.answer || item.agreement || item.resolved ||
+    !hasLaterAnswer(turns, item.turnIds, item.text))
+  const evidence = linkedHearingQuestions(turns)
   const used = new Set(previous.map(question => question.id))
   let sequence = 0
   const questions = reconcileReviewQuestions({ questions: evidence }, messages, previous, () => {
@@ -167,7 +206,8 @@ export function refreshChatQuestions(messages: Message[], previous: Question[]) 
     do { id = "linked-" + (++sequence) } while (used.has(id))
     return id
   })
-  return [...questions, ...previous.filter(item => item.suggested && !item.id.startsWith("linked-") && !questions.includes(item))]
+  return [...questions, ...previous.filter(item => item.suggested && !item.id.startsWith("linked-") && !questions.includes(item)
+    && !hasLaterAnswer(turns, item.turnIds, item.text))]
 }
 
 export function analyzeHearingLocally(turns: readonly Turn[], revision: number): Analysis {
@@ -189,7 +229,8 @@ export function analyzeHearingLocally(turns: readonly Turn[], revision: number):
     const question = unanswered ? excerpt(statement, 220)
       : source !== row && source.turn.text.trimEnd().endsWith("?") ? excerpt(source.turn.text, 220)
       : "Что может подтвердить реплику «" + excerpt(statement.replace(/[.!?]+$/u, ""), 155) + "»?"
-    questions.push({ turnIds: source === row ? [row.turn.id] : [source.turn.id, row.turn.id], topic, question })
+    const turnIds = source === row ? [row.turn.id] as const : [source.turn.id, row.turn.id] as const
+    if (!hasLaterAnswer(turns, turnIds, question)) questions.push({ turnIds, topic, question })
     covered.add(row.turn.id)
   }
 

@@ -6,6 +6,17 @@ function output(text, turnIds, questions = []) {
   return JSON.stringify({ points: [{ text, turnIds }], questions })
 }
 
+test("a delayed decision clears a stale model question even when it cites the answer", async () => {
+  const turns = ["Кому передать ключи от мастерской?", "Заявку отправили.",
+    "Кому передадим ключи от мастерской, пока не решили."].map((text, i) => ({ id: i + 1, speakerId: "А", text }))
+  const open = await reviewDialogue(turns, async () => output("Участники обсуждали передачу ключей.", [1, 3]))
+  assert.deepEqual(open.questions, [{ text: turns[0].text, turnIds: [1, 3] }])
+  turns.push({ id: 4, speakerId: "Б", text: "Решили передать ключи от мастерской дежурному." })
+  const closed = await reviewDialogue(turns, async () => output("Ключи передадут дежурному.", [4],
+    [{ text: "В какое время дежурный получил ключи?", turnIds: [4] }]))
+  assert.deepEqual(closed.questions, [])
+})
+
 test("the same witness naming different weekdays leaves the date open", async () => {
   const turns = [
     { id: 1, speakerId: "А", text: "Я получил документы в понедельник." },

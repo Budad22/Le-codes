@@ -1,0 +1,30 @@
+{
+  "name": "Close conflicting pickup dates only after a relevant confirmed answer",
+  "fixtures": {"recap.server.ts#queueRecap":{"json":{"ok":true,"result":1}},"recap.server.ts#recapResult":{"json":{"ok":true,"result":{"state":"done","result":"{\"summary\":\"Пересказ готов.\",\"questions\":[{\"text\":\"В какой день это произошло?\",\"turnIds\":[1,3]}]}"}}}},
+  "steps": [
+    {"tap":"new-meeting"},
+    {"tap":"speaker-0"},
+    {"type":"chat-input","text":"Курьер забрал посылку во вторник."},
+    {"tap":"send-message"},
+    {"tap":"speaker-1"},
+    {"type":"chat-input","text":"Секретарь сохранил файл."},
+    {"tap":"send-message"},
+    {"tap":"speaker-0"},
+    {"type":"chat-input","text":"В четверг посылку забрал курьер."},
+    {"tap":"send-message"},
+    {"tap":"questions-tab","expect":{"text":"В какой день это произошло?"}},
+    {"tap":"dialogue-tab"},
+    {"tap":"speaker-1"},
+    {"type":"chat-input","text":"По журналу оплату провели в четверг."},
+    {"tap":"send-message"},
+    {"tap":"questions-tab","expect":{"text":"В какой день это произошло?"}},
+    {"tap":"dialogue-tab"},
+    {"tap":"speaker-1"},
+    {"type":"chat-input","text":"По накладной посылку забрали в четверг."},
+    {"tap":"send-message"},
+    {"tap":"questions-tab","expect":{"text":"Открытых вопросов нет."}},
+    {"tap":"dialogue-tab"},
+    {"tap":"open-review","expect":{"text":"Пересказ готов.","notText":"В какой день это произошло?"}},
+    {"tap":"find-hearing-disagreements","expect":{"notText":"В какой день это произошло?"}}
+  ]
+}

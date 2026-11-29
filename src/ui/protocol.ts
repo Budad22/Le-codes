@@ -5,6 +5,7 @@ import { analyzeExample } from "../meeting/examples"
 import { analyzeHearingLocally, linkedHearingQuestions, hearingSummaryVersion } from "../meeting/hearing-review"
 import { findHearingDisagreements, mergeHearingFindings, readHearingServer } from "../meeting/hearing-analysis"
 import { modelRecapVersion, reviewWithModel } from "../meeting/recap"
+import { isAnsweredSuggestion } from "../meeting/later-answer"
 import type { ModelReview } from "../meeting/recap"
 import { questionCard, smallButton, timeline } from "./dialogue"
 import { caption, frame, heading, ink, page, readingText, sectionTitle } from "./notebook"
@@ -77,7 +78,8 @@ export function protocolScreen(
       if (!active()) return
       if (result) {
         const local = linkedQuestions.value
-        const modelQuestions = result.questions.filter(model => !local.some(question =>
+        const turns = dialogueForReview(data.messages)
+        const modelQuestions = result.questions.filter(model => !isAnsweredSuggestion(turns, model.turnIds, model.question) && !local.some(question =>
           model.turnIds.every(id => question.turnIds.some(source => source === id)) && (
             question.question === model.question ||
             (question.topic === "Сумма" && /сумм|сколько|пополн|цифр/iu.test(model.question)) ||
@@ -105,7 +107,9 @@ export function protocolScreen(
     try {
       const connection = await readHearingServer()
       if (closed) return
-      const remote = connection ? await findHearingDisagreements(connection, snapshot) : []
+      const turns = dialogueForReview(snapshot)
+      const remote = connection ? (await findHearingDisagreements(connection, snapshot))
+        .filter(item => !isAnsweredSuggestion(turns, item.turnIds, item.text)) : []
       if (closed) return
       const current = read()
       if (current.messages !== snapshot) {
