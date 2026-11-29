@@ -85,6 +85,23 @@ test("a blocked plan with an unconfirmed alternative receives a separately groun
   assert.deepEqual(report.questions, [question])
 })
 
+test("an explicitly confirmed schedule closes the matching date question and keeps other questions", async () => {
+  const turns = [
+    { id: 1, speakerId: "А", text: "Хотели забрать архив в четверг." },
+    { id: 2, speakerId: "Б", text: "Машины не будет. Сможем забрать архив в среду." },
+    { id: 3, speakerId: "А", text: "Подтверждаю, забираем архив в среду." },
+  ]
+  const dateQuestion = { text: "Принято ли изменение плана на забор архива в среду?", turnIds: [2] }
+  const otherQuestion = { text: "Кто заберёт архив в среду?", turnIds: [2, 3] }
+  const result = await reviewDialogue(turns, async () => output("Архив заберут в среду.", [2, 3],
+    [dateQuestion, otherQuestion]))
+  assert.deepEqual(result.questions, [otherQuestion])
+  turns[2].text = "Подтверждаю, забираем архив в среду, если будет машина."
+  const conditional = await reviewDialogue(turns, async () => output("Архив заберут при наличии машины.", [2, 3],
+    [dateQuestion]))
+  assert.deepEqual(conditional.questions, [dateQuestion])
+})
+
 test("a correction supersedes the old statement while keeping its evidence link", async () => {
   const turn = { id: 5, speakerId: "Участник 1", text: "Я сказал восемь тысяч. Оговорился, шесть тысяч по квитанции." }
   const result = await reviewDialogue([turn], async messages => {

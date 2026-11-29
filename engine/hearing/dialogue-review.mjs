@@ -80,6 +80,23 @@ const confirmedAmount = /(?<!\p{L})(?:\d[\d\s,.]*|(?:одна|две|три|че
 const recordAmount = /по\s+(?:квитанци\p{L}*|чеку|расч[её]ту|плат[её]жному документу)/iu
 const signedBySpeaker = /(?:свою|собственную|мою)\s+подпись|подпись\s+моя|лично\s+подписал/iu
 const openTask = /(?<!\p{L})(?:(?:надо|нужно|необходимо)\s+(?:проверить|сверить|подтвердить)|(?:не будет|не получится|не сможем)[^.!?]{0,90}[.!?,…\s]+(?:можно|сможем|давайте|предлагаю))(?!\p{L})/iu
+const explicitDecision = /^(?:подтверждаю|соглас(?:ен|на|ны)|согласован[оаы]|договорились|решили)[,.:\s]+/iu
+const remainingCondition = /(?<!\p{L})(?:если|при условии|возможно|но)(?!\p{L})|\?/iu
+const planQuestion = /^(?:когда|в какой день|какой вариант|(?:принят[аоы]?|подтвержд[её]н[аоы]?|согласован[аоы]?|смож\p{L}*|буд(?:ет|ут))\s+ли)(?!\p{L})/iu
+const scheduleDays = /(?<!\p{L})(?:понедельник|вторник|сред[ау]|четверг|пятниц[ау]|суббот[ау]|воскресенье|сегодня|завтра|послезавтра)(?!\p{L})/giu
+
+function planTopics(text) {
+  const days = [...text.toLowerCase().matchAll(scheduleDays)].map(([day]) => day.slice(0, 4))
+  const terms = normalized(text.replace(scheduleDays, "")).split(" ").filter(word => word.length >= 5)
+    .map(word => word.slice(0, 5))
+  return { days, terms }
+}
+
+function hasConfirmedDate(text, fromId, confirmations) {
+  const { days, terms } = planTopics(text)
+  return confirmations.some(confirmation => confirmation.id >= fromId &&
+    confirmation.days.some(day => days.includes(day)) && confirmation.terms.some(term => terms.includes(term)))
+}
 
 function cleanTurn(turn) {
   const kept = []
@@ -170,8 +187,16 @@ export async function reviewDialogue(turns, complete) {
     reports = combined
   }
   let { points, questions } = reports[0]
+  const confirmations = dialogue.flatMap(turn => [...sentences.segment(turn.text)].flatMap(({ segment }) => {
+    const text = segment.trim()
+    return explicitDecision.test(text) && !remainingCondition.test(text)
+      ? [{ id: turn.id, ...planTopics(text.replace(explicitDecision, "")) }] : []
+  }))
+  const unanswered = question => !planQuestion.test(question.text) ||
+    !hasConfirmedDate(question.text, Math.max(...question.turnIds), confirmations)
+  questions = questions.filter(unanswered)
   const focusTurns = !questions.length && dialogue.length <= 6
-    ? dialogue.filter(turn => openTask.test(turn.text)) : []
+    ? dialogue.filter(turn => openTask.test(turn.text) && !hasConfirmedDate(turn.text, turn.id, confirmations)) : []
   if (focusTurns.length) {
     const focus = focusTurns.map(turn => turn.id)
     try {
@@ -180,7 +205,7 @@ export async function reviewDialogue(turns, complete) {
         { role: "user", content: JSON.stringify({ focus: focusTurns, context: dialogue }) },
       ], questionsSchema)
       questions = decode(JSON.stringify({ points, questions: JSON.parse(raw).questions }), dialogue).questions
-        .filter(question => question.turnIds.some(id => focus.includes(id))).slice(0, 1)
+        .filter(question => unanswered(question) && question.turnIds.some(id => focus.includes(id))).slice(0, 1)
     } catch {
       // Preserve the verified summary if the additional question check is unavailable.
     }
