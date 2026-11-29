@@ -1,6 +1,6 @@
 # Серверы СудПом
 
-Для [обычного QR](https://le.codes/qr/bai5nuv5) ничего настраивать не нужно. Ниже запуск своих серверов на Windows. Открывайте блоки в PowerShell из корня репозитория. Нужны Git, Node.js 22+, Python 3.12 и [llama-server для Windows](https://github.com/ggml-org/llama.cpp/releases) в `PATH`. Для подключения телефона нужна одна сеть [Tailscale](https://tailscale.com/docs/install).
+Для [обычного QR](https://le.codes/qr/bai5nuv5) ничего настраивать не нужно. Ниже запуск своих серверов на Windows x64. Открывайте блоки в PowerShell из корня репозитория. Нужны Git, Node.js 22+ и Python 3.12. Для подключения телефона нужна одна сеть [Tailscale](https://tailscale.com/docs/install).
 
 ## Расшифровка
 
@@ -29,13 +29,23 @@ $env:MEETING_ASR_DEVICE = 'cuda'
 ```powershell
 $state = Join-Path $env:LOCALAPPDATA 'SudPom-Servers'
 New-Item -ItemType Directory -Path $state -Force | Out-Null
+$llama = Join-Path $state 'llama-b12844'
+$server = Get-ChildItem -LiteralPath $llama -Recurse -Filter 'llama-server.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+if (!$server) {
+  $zip = Join-Path $state 'llama-b12844-win-x64.zip'
+  curl.exe --fail --location --retry 3 --output $zip 'https://github.com/ggml-org/llama.cpp/releases/download/b12844/llama-b12844-bin-win-cpu-x64.zip'
+  if ($LASTEXITCODE) { throw 'llama-server не скачался' }
+  Expand-Archive -LiteralPath $zip -DestinationPath $llama -Force -ErrorAction Stop
+  $server = Get-ChildItem -LiteralPath $llama -Recurse -Filter 'llama-server.exe' | Select-Object -First 1
+}
+[IO.File]::WriteAllText((Join-Path $state 'server.path'), $server.FullName)
 $model = Join-Path $state 'Qwen3-4B-Instruct-2507-Q4_K_M.gguf'
 if (!(Test-Path -LiteralPath $model)) {
   curl.exe --fail --location --retry 3 --output "$model.part" "https://huggingface.co/bartowski/Qwen_Qwen3-4B-Instruct-2507-GGUF/resolve/main/Qwen_Qwen3-4B-Instruct-2507-Q4_K_M.gguf"
   if ($LASTEXITCODE) { throw 'Модель не скачалась' }
   Move-Item -LiteralPath "$model.part" -Destination $model
 }
-llama-server -m $model --host 127.0.0.1 --port 18807 --ctx-size 8192 --parallel 1 --gpu-layers 0
+& $server.FullName -m $model --host 127.0.0.1 --port 18807 --ctx-size 8192 --parallel 1 --gpu-layers 0
 ```
 
 В третьем окне запустите API.
@@ -89,7 +99,6 @@ $package = Join-Path $state 'hearing-recap'
 New-Item -ItemType Directory -Path (Join-Path $package 'transcription') -Force | Out-Null
 Copy-Item -LiteralPath 'engine' -Destination $package -Recurse -Force
 Copy-Item -LiteralPath 'transcription/hearing_recap.mjs' -Destination (Join-Path $package 'transcription') -Force
-(Get-Command llama-server.exe).Source | Set-Content -LiteralPath (Join-Path $state 'server.path') -Encoding ascii
 $env:MEETING_RECAP_MODEL_DIR = $state
 $env:ASR_LOCAL_URL = 'http://127.0.0.1:8765'
 $env:MEETING_ASR_TOKEN = (Get-Content -Raw -LiteralPath (Join-Path $state 'asr.key')).Trim()
