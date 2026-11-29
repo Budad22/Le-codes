@@ -54,7 +54,7 @@ export function audioInput(
   const mobile = device.platform === "android" || device.platform === "ios"
   const canRecord = AudioRecorder.supported
   const dictation = mobile && SpeechRecognizer.supported
-  const state = signal<"idle" | "starting" | "recording" | "busy" | "dictating" | "finishing">("idle")
+  const state = signal<"idle" | "starting" | "recording" | "busy" | "attaching" | "dictating" | "finishing">("idle")
   const status = signal("")
   const tab = signal<"transcript" | "files">("transcript")
   const attachments = audioFiles(meetingId, legacyName, example.read, {
@@ -156,7 +156,12 @@ export function audioInput(
         return
       }
       updateDraft(dialogueFromAudio(turns).map((message, index) => ({ ...message, id: "draft-" + index })))
+      state.value = "attaching"
+      status.value = "Прикрепляем аудио…"
+      const attached = await attachments.attach([file])
+      if (operation !== version) return
       status.value = ""
+      if (!attached) toast("Расшифровка готова. Не удалось прикрепить аудио.")
       setTimeout(() => { if (operation === version) openDraft() }, 0)
     } catch (cause) {
       if (operation === version) {
@@ -378,6 +383,7 @@ export function audioInput(
         case "starting":
         case "busy":
         case "finishing": return [demoRow("Отмена", cancel)]
+        case "attaching": return []
         case "idle": return [
           canRecord ? action("Записать", () => { void start() }).named("start-recording") : null,
           dictation ? demoRow("Диктовать", () => { void dictate() }).named("start-dictation") : null,

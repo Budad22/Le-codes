@@ -64,6 +64,7 @@
       },
       "tap": "import-audio"
     },
+    { "tap": "audio-files-tab", "expect": { "notNode": "play-attached-0" } },
     {
       "tap": "screen-back"
     },
@@ -103,6 +104,8 @@
     { "type": "draft-message-text", "text": " Эту правку нужно отбросить." },
     { "tap": "save-draft-message", "expect": { "text": "Эту правку нужно отбросить." } },
     { "tap": "screen-back", "expect": { "text": "Открыть черновик" } },
+    { "tap": "audio-files-tab", "expect": { "text": "document-review.mp3", "node": "play-attached-0" } },
+    { "tap": "audio-transcriptions-tab", "expect": { "text": "Открыть черновик" } },
     { "tap": "open-transcript-draft", "expect": { "text": "Эту правку нужно отбросить." } },
     { "tap": "screen-back" },
     { "tap": "screen-back", "expect": { "text": "Открыть пример", "notText": "Эту правку нужно отбросить." } },
@@ -157,7 +160,7 @@
       "expect": { "text": "Выбрать аудиофайл", "notText": "witness-motion.mp3" }
     },
     {
-      "pick": "../fixtures/audio/document-review.mp3",
+      "pick": "../fixtures/audio/camera-recording.mp3",
       "tap": "import-audio",
       "expect": { "text": "Черновик расшифровки", "notText": "По журналу." },
       "timeout": 10000
@@ -183,6 +186,11 @@
     {
       "tap": "folder-entry"
     },
+    { "tap": "saved-audio", "expect": { "text": "document-review.mp3", "notNode": "attach-audio-files" } },
+    { "expect": { "text": "witness-motion.mp3" } },
+    { "expect": { "text": "camera-recording.mp3", "notNode": "play-attached-3" } },
+    { "tap": "play-attached-0", "expect": { "text": "Остановить" } },
+    { "tap": "screen-back" },
     {
       "expect": {
         "text": "Краткий протокол"

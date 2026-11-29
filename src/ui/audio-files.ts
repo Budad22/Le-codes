@@ -44,28 +44,34 @@ export function audioFiles(meetingId: string, legacyName: () => string | undefin
     }
   }
 
+  async function attach(picked: readonly File[]) {
+    if (!edits || !picked.length) return false
+    error.value = ""
+    const usable = picked.filter(file => file.size > 0)
+    if (usable.length !== picked.length) error.value = "Пустые файлы пропущены."
+    const added: AttachedAudio[] = []
+    for (const file of usable) {
+      try {
+        added.push(await attachAudioFile(meetingId, file))
+      } catch { error.value = "Не удалось прикрепить «" + file.name + "»." }
+    }
+    if (!added.length) return false
+    if (!edits.ensureMeeting()) {
+      await Promise.allSettled(added.map(attachment => detachAudioFile(meetingId, attachment)))
+      error.value = "Не удалось сохранить заседание с аудиофайлами."
+      return false
+    }
+    await refresh()
+    return true
+  }
+
   async function pick() {
     if (!edits || busy.value) return
     busy.value = true
     error.value = ""
     try {
       const picked = await openFilePicker({ accept: audioAccept, multiple: true })
-      if (!picked.length) return
-      const usable = picked.filter(file => file.size > 0)
-      if (usable.length !== picked.length) error.value = "Пустые файлы пропущены."
-      if (!usable.length) return
-      const added: AttachedAudio[] = []
-      for (const file of usable) {
-        try {
-          added.push(await attachAudioFile(meetingId, file))
-        } catch { error.value = "Не удалось прикрепить «" + file.name + "»." }
-      }
-      if (!added.length) return
-      if (!edits.ensureMeeting()) {
-        await Promise.allSettled(added.map(attachment => detachAudioFile(meetingId, attachment)))
-        throw new Error("save_failed")
-      }
-      await refresh()
+      await attach(picked)
     } catch { error.value = "Не удалось прикрепить файлы." }
     finally { busy.value = false }
   }
@@ -136,5 +142,5 @@ export function audioFiles(meetingId: string, legacyName: () => string | undefin
     UIColumn(() => error.value ? [caption(error.value)] : []),
   ).style({ gap: 9, p: 14, borderRadius: 13, border: "1px solid " + ink.border, bgColor: ink.lavender })
 
-  return { createView, refresh, stop, busy: () => busy.value }
+  return { attach, createView, refresh, stop, busy: () => busy.value }
 }
